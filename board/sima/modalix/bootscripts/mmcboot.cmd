@@ -10,7 +10,7 @@
 # scan settled on, and everything below is read relative to that.
 #
 # Generate boot.scr.uimg:
-# ./tools/mkimage -c none -A arm -T script -d mmcboot.cmd boot.scr.uimg
+# ./tools/mkimage -C none -A arm -T script -d mmcboot.cmd boot.scr.uimg
 #
 # It requires a list of environment variables used below to be defined
 # before load
@@ -49,6 +49,25 @@ if load "${devtype}" ${devnum}:${distro_bootpart} $slotenv_addr /dm-table.env; t
 else
 	echo "WARNING: /dm-table.env not found on this boot file system"
 fi;
+
+# Settings the booted medium carries.
+#
+# U-Boot reads its environment before any boot device is enumerated, so that
+# copy comes from the medium tRoot loaded U-Boot from, not necessarily the one
+# the kernel came from. Re-reading it here is what lets fw_setenv on the booted
+# medium take effect.
+#
+# Whitelisted to dtbos: an unrestricted import would replace this build's
+# fix_rootfs_*, which runs below, with whatever build wrote the file.
+# rootoverlay stays out because it is the rescue knob. -c verifies the CRC32
+# header instead of importing a corrupt file. An empty import keeps the
+# previous value, so a freshly flashed medium cannot clear a configured board.
+setenv dtbos_base "${dtbos}"
+if load "${devtype}" ${devnum}:${distro_bootpart} $slotenv_addr /uboot.env; then
+	env import -c $slotenv_addr $filesize dtbos
+fi;
+test -n "${dtbos}" || setenv dtbos "${dtbos_base}"
+setenv dtbos_base
 
 # Rootfs overlay: stack the data volume over the rootfs so package installs
 # and edited configuration survive an A/B update, which otherwise replaces the
@@ -99,6 +118,19 @@ else
 fi;
 
 test -n "$target_rootfs" || target_rootfs_=${devtype}; fix_cmd=fix_rootfs_${target_rootfs_}; run $fix_cmd;
+
+# simaai.bootdev: where THIS kernel came from. simaai-mount-boot mounts it at
+# /boot, and update_modalix.sh derives the inactive slot from it.
+#
+# Here rather than in the fix_rootfs_* variants, which answer where the ROOTFS
+# is: target_rootfs can make fix_rootfs_usb run with the kernel still on the
+# eMMC. Only this script has devtype, devnum and distro_bootpart together. Only
+# fix_rootfs_mmc ever set it, so USB and NVMe boots got nothing at all.
+setenv simaai_bootdev
+test "${devtype}" = "mmc"  && setenv simaai_bootdev /dev/mmcblk${devnum}p${distro_bootpart}
+test "${devtype}" = "usb"  && setenv simaai_bootdev /dev/sda${distro_bootpart}
+test "${devtype}" = "nvme" && setenv simaai_bootdev /dev/nvme${devnum}n1p${distro_bootpart}
+test -n "${simaai_bootdev}" && setenv bootargs "${bootargs} simaai.bootdev=${simaai_bootdev}"
 
 load "${devtype}" ${devnum}:${distro_bootpart} $fdt_addr ${boot_path}$fdt_name;
 fdt addr ${fdt_addr}

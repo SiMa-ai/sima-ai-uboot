@@ -89,13 +89,21 @@
  * (mmcblk1), and only eMMC exposes mmcblk*boot1 hardware boot areas. On an
  * SD boot /dev/mmcblk1boot1 never appears, and since dm-init waits without a
  * timeout the board hung there forever.
+ *
+ * simaai.bootdev= is deliberately NOT here any more. These variants answer
+ * where the ROOTFS is; bootdev answers where the KERNEL came from, and
+ * mmcboot.cmd lets target_rootfs pick a variant that disagrees with devtype,
+ * so a bootdev built into fix_rootfs_mmc could name a device this boot never
+ * read a kernel from. It is emitted once in mmcboot.cmd instead, from
+ * devtype/devnum/distro_bootpart, which also gives USB and NVMe boots the
+ * value they never had here.
  */
 #define BOOTENV_BOOTARGS \
 	"bootargs_common=console=ttyS0,115200n8 uio_pdrv_genirq.of_id=generic-uio\0"\
 	"lvm_partid=3\0"\
 	"dm_name=rootfs\0"\
 	"dm_flags=rw\0"\
-	"fix_rootfs_mmc=setenv bootargs ${bootargs_common} netcfg=${netcfg} ${nfs_linux_intf_cmd} simaai.bootdev=/dev/mmcblk${devnum}p${distro_bootpart} dm-mod.waitfor=/dev/mmcblk${devnum}p${lvm_partid} dm-mod.create='\"'${dm_name},,,${dm_flags},0 ${dmlen} linear /dev/mmcblk${devnum}p${lvm_partid} ${dmoff}'\"' root=/dev/dm-0 rootfstype=ext4 rw rootwait=60 watchdog.open_timeout=90 ${rootinitarg}\0" \
+	"fix_rootfs_mmc=setenv bootargs ${bootargs_common} netcfg=${netcfg} ${nfs_linux_intf_cmd} dm-mod.waitfor=/dev/mmcblk${devnum}p${lvm_partid} dm-mod.create='\"'${dm_name},,,${dm_flags},0 ${dmlen} linear /dev/mmcblk${devnum}p${lvm_partid} ${dmoff}'\"' root=/dev/dm-0 rootfstype=ext4 rw rootwait=60 watchdog.open_timeout=90 ${rootinitarg}\0" \
 	"fix_rootfs_cpio=setenv bootargs ${bootargs_common} netcfg=${netcfg} ${nfs_linux_intf_cmd} root=/dev/ram0 rw rootfstype=ramfs\0" \
 	"fix_rootfs_nfs=setenv bootargs ${bootargs_common} netcfg=${netcfg} ${nfs_linux_intf_cmd} root=/dev/nfs rw nfsroot=${serverip}:${npath},v3 ip=${ipaddr}:::::eth0:none nfsrootdebug\0" \
 	"fix_rootfs_usb=setenv bootargs ${bootargs_common} netcfg=${netcfg} ${nfs_linux_intf_cmd} dm-mod.waitfor=/dev/sda${lvm_partid} dm-mod.create='\"'${dm_name},,,${dm_flags},0 ${dmlen} linear /dev/sda${lvm_partid} ${dmoff}'\"' root=/dev/dm-0 rootfstype=ext4 rw rootwait=60 watchdog.open_timeout=90 ${rootinitarg}\0" \
@@ -177,10 +185,11 @@
  * this U-Boot boots on a board with an older tRoot that cannot name a slot.
  *
  * The guard keeps it to the device tRoot actually booted: this scan is shared
- * with USB, the SD card and NVMe, which are scanned first and have no reason
- * to share the eMMC's partition numbering. Comparing devtype and devnum as one
- * string is enough to pin it, and an unset bootslot_id matches nothing, so the
- * override needs both halves published to take effect.
+ * with USB, the peer MMC and NVMe, which have no reason to share the boot
+ * device's partition numbering. Comparing devtype and devnum as one string is
+ * enough to pin it, and an unset bootslot_id matches nothing, so the override
+ * needs both halves published to take effect. board_late_init() builds the id
+ * from uboot_src, so it names the medium U-Boot was loaded from.
  *
  * setenv with an argument that expands to nothing deletes the variable rather
  * than emptying it, which is what makes "env exists" the right test on the

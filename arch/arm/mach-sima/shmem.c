@@ -43,7 +43,7 @@ typedef struct __attribute__((packed))
          * structure is packed and tRoot writes both, so leaving it out would
          * put emmc_boot_slot four bytes early and read this instead. */
         uint32_t active_slot;
-        /* A/B: the eMMC boot file system tRoot loaded this u-boot.bin from,
+        /* A/B: the boot file system (eMMC or SD) tRoot loaded u-boot.bin from,
          * AB_EMMC_SLOT_* encoded. See shmem_emmc_boot_slot(). */
         uint32_t emmc_boot_slot;
         /* boot-attempt count tRoot provides */
@@ -76,8 +76,8 @@ uint32_t get_boot_partitions_mode( void )
 }
 
 /*
- * The eMMC A/B boot file system tRoot read this u-boot.bin out of, or -1 when
- * tRoot did not say.
+ * The A/B boot file system tRoot read this u-boot.bin out of, on the eMMC or
+ * the SD card, or -1 when tRoot did not say.
  *
  * It reports where tRoot actually succeeded, not where it meant to go, which
  * is the point of being told rather than working it out again: tRoot tries the
@@ -87,9 +87,13 @@ uint32_t get_boot_partitions_mode( void )
  * the slot from tRoot is what keeps the two stages on the same one.
  *
  * -1 covers a tRoot older than the field, and any boot that did not come from
- * an A/B boot file system at all (raw partitions, SD card, SPI-NOR), both of
- * which leave the field unwritten. The tag is what makes that detectable:
- * slot A encodes as nonzero, so an untouched field cannot pass for it.
+ * an A/B boot file system at all (a raw single-partition card, SPI-NOR), both
+ * of which leave the field unwritten. A card laid out with the A/B boot
+ * partitions does get a slot whichever medium it is: tRoot walks the SD card's
+ * slots before the eMMC's, so the field is named for the eMMC by history and
+ * not by restriction -- pair it with uboot_src to know which device it means.
+ * The tag is what makes "no slot" detectable: slot A encodes as nonzero, so an
+ * untouched field cannot pass for it.
  */
 int shmem_emmc_boot_slot(void)
 {

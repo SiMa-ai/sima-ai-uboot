@@ -233,6 +233,11 @@ int sima_ddr_capture_tuning(void)
  * the captured values follow the active slot and the inactive slot's
  * partition is never written. Slot A's partition is the fallback when tRoot
  * named no slot, matching the boot scan.
+ *
+ * The device stays mmc 0 even on an SD boot, unlike env_fat_get_dev_part().
+ * The tuning characterises this board's DRAM, so caching it per removable
+ * card would retrain on every new card and risk applying one board's tuning
+ * to another. tRoot pins its own read to the eMMC for the same reason.
  */
 static const char *ddr_tuning_devpart(void)
 {

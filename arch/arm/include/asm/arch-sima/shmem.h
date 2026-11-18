@@ -97,6 +97,11 @@ uint32_t get_boot_partitions_mode( void );
 void shmem_ocm_set_uboot_run_mode(uint32_t state);
 uint32_t get_pcie_enabled(void);
 uint16_t get_secure_boot_status(void);
+/* u_boot_src encoding, as tRoot writes it. */
+#define SIMA_UBOOT_SRC_EMMC	0
+#define SIMA_UBOOT_SRC_SDCARD	1
+#define SIMA_UBOOT_SRC_NOR	2
+
 uint8_t shmem_get_uboot_src(void);
 uint16_t shmem_ddr_init_done(void);
 uint32_t get_mla_freq(void);
