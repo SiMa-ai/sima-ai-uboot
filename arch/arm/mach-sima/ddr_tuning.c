@@ -228,6 +228,17 @@ int sima_ddr_capture_tuning(void)
 	return 0;
 }
 
+/*
+ * The tuning file lives on the A/B boot partition the board booted from, so
+ * the captured values follow the active slot and the inactive slot's
+ * partition is never written. Slot A's partition is the fallback when tRoot
+ * named no slot, matching the boot scan.
+ */
+static const char *ddr_tuning_devpart(void)
+{
+	return (shmem_emmc_boot_slot() == 1) ? "0:2" : "0:1";
+}
+
 int sima_ddr_save_tuning_to_fat(const void *buf, size_t len)
 {
 	loff_t actwrite = 0;
@@ -236,11 +247,11 @@ int sima_ddr_save_tuning_to_fat(const void *buf, size_t len)
 	if (!buf || !len)
 		return -EINVAL;
 
-	ret = fs_set_blk_dev(DDR_TUNING_FAT_IFNAME, DDR_TUNING_FAT_DEVPART,
+	ret = fs_set_blk_dev(DDR_TUNING_FAT_IFNAME, ddr_tuning_devpart(),
 			     FS_TYPE_FAT);
 	if (ret) {
 		printf("DDR tuning save: cannot select %s %s (%d)\n",
-		       DDR_TUNING_FAT_IFNAME, DDR_TUNING_FAT_DEVPART, ret);
+		       DDR_TUNING_FAT_IFNAME, ddr_tuning_devpart(), ret);
 		return ret;
 	}
 
@@ -253,7 +264,7 @@ int sima_ddr_save_tuning_to_fat(const void *buf, size_t len)
 	}
 
 	printf("DDR tuning save: saved %zu bytes to %s %s:%s\n", len,
-	       DDR_TUNING_FAT_IFNAME, DDR_TUNING_FAT_DEVPART,
+	       DDR_TUNING_FAT_IFNAME, ddr_tuning_devpart(),
 	       DDR_TUNING_FAT_FILENAME);
 	return 0;
 }

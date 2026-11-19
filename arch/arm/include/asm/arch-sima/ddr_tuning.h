@@ -45,7 +45,6 @@
 
 /* On-disk / on-FAT location for the captured blob. */
 #define DDR_TUNING_FAT_IFNAME	"mmc"
-#define DDR_TUNING_FAT_DEVPART	"0:3"
 #define DDR_TUNING_FAT_FILENAME	"DDR_TRAI.BIN"
 
 /*

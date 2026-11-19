@@ -67,6 +67,19 @@ void board_specific_mr_settings(uint32_t phybase, uint32_t addr, chip_settings_t
 void sima_ddr_init(void);
 void sima_eth_init(void);
 
+#if defined(CONFIG_TARGET_MODALIX)
+/*
+ * Run the DDRC pattern-write scrubber in parallel across all enabled
+ * DMS controllers (8 DDRCs total on a fully populated Modalix).
+ * Also enables PCTRL(AXI port arbitration) on every DDRC that scrubbed
+ * successfully — must happen AFTER scrub so early transactions can't hit unscrubbed cells.
+ * On timeout for a given DMS, marks summary[j] = 0 and returns non-zero;
+ * the caller is expected to print the summary and then hang, so the
+ * failing DMS index is visible in the serial log before the halt.
+ */
+int32_t sima_ddr_parallel_scrub(ddrc_t *ddrc, uint32_t *summary);
+#endif
+
 void sima_set_dtb_name(void);
 
 #ifdef CONFIG_CMD_DDR

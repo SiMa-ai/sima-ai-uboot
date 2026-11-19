@@ -1,9 +1,19 @@
 #include <cpu.h>
+#include <console.h>
 #include <init.h>
 #include <net.h>
 #include <cpu_func.h>
 #include <dm.h>
 #include <debug_uart.h>
+#include <blk.h>
+#include <blkmap.h>
+#include <env.h>
+#include <fs.h>
+#include <image.h>
+#include <mapmem.h>
+#include <part.h>
+#include <vsprintf.h>
+#include <dm/ofnode.h>
 #include <version_string.h>
 #include <asm/global_data.h>
 #include <asm/armv8/mmu.h>
@@ -13,7 +23,9 @@
 #include <asm/arch/modalix/sio_addr_map.h>
 #include <asm/arch/modalix/gpio_addr_map.h>
 #include <asm/arch/modalix/mlsoc_addr_map_defines.h>
+#include <asm/system.h>
 #include <linux/delay.h>
+#include <linux/libfdt.h>
 #ifdef CONFIG_OF_BOARD_SETUP
 #include <linux/sizes.h>
 #endif
@@ -33,17 +45,23 @@ extern const boardinfo_t boardinfo_modalix_som_8g_hdmi;
 extern const boardinfo_t boardinfo_modalix_som_8g_x64;
 extern const boardinfo_t boardinfo_modalix_som_16g;
 extern const boardinfo_t boardinfo_modalix_som_16g_nohdmi;
+extern const boardinfo_t boardinfo_modalix_som_16g_nohdmi_nouart1;
+extern const boardinfo_t boardinfo_modalix_som_8g_hdmi_nouart1;
+extern const boardinfo_t boardinfo_modalix_som_8g_x64_nouart1;
+extern const boardinfo_t boardinfo_modalix_som_16g_nouart1;
 extern const boardinfo_t boardinfo_modalix_vdk;
 extern const boardinfo_t boardinfo_modalix_hhhl_x16;
 extern const boardinfo_t boardinfo_modalix_hhhl_v2;
 extern const boardinfo_t boardinfo_modalix_hhhl_v2_1r;
 extern const boardinfo_t boardinfo_modalix_hhhl_v2_1r_wnb;
+extern const boardinfo_t boardinfo_modalix_hhhl_v2_8g;
 extern const boardinfo_t boardinfo_modalix_zebu;
 extern const boardinfo_t boardinfo_modalix_zebu_basic;
 extern const boardinfo_t boardinfo_modalix_zebu_pcie;
 extern const boardinfo_t boardinfo_modalix_zebu_eth;
 extern const boardinfo_t boardinfo_modalix_zebu_mipi;
 extern const boardinfo_t boardinfo_modalix_kontron;
+extern const boardinfo_t boardinfo_modalix_kontron_16g;
 
 static const boardinfo_t* boards[] = {
 	&boardinfo_modalix_dvt,
@@ -56,17 +74,23 @@ static const boardinfo_t* boards[] = {
 	&boardinfo_modalix_som_8g_x64,
 	&boardinfo_modalix_som_16g,
 	&boardinfo_modalix_som_16g_nohdmi,
+	&boardinfo_modalix_som_16g_nohdmi_nouart1,
+	&boardinfo_modalix_som_8g_hdmi_nouart1,
+	&boardinfo_modalix_som_8g_x64_nouart1,
+	&boardinfo_modalix_som_16g_nouart1,
 	&boardinfo_modalix_vdk,
 	&boardinfo_modalix_hhhl_x16,
 	&boardinfo_modalix_hhhl_v2,
 	&boardinfo_modalix_hhhl_v2_1r,
 	&boardinfo_modalix_hhhl_v2_1r_wnb,
+	&boardinfo_modalix_hhhl_v2_8g,
 	&boardinfo_modalix_zebu,
 	&boardinfo_modalix_zebu_basic,
 	&boardinfo_modalix_zebu_pcie,
 	&boardinfo_modalix_zebu_eth,
 	&boardinfo_modalix_zebu_mipi,
 	&boardinfo_modalix_kontron,
+	&boardinfo_modalix_kontron_16g,
 };
 
 static struct mm_region simaai_mem_map[] = {
@@ -207,7 +231,9 @@ static int init_sio(void){
 	}
 
 	if ((id == MODALIX_SOM) || (id == MODALIX_SOM_MICRONFLASH) || (id == MODALIX_SOM_V2) || (id == MODALIX_SOM_8G) || (id == MODALIX_SOM_16G)
-	     || (id == MODALIX_SOM_16G_NOHDMI) || (id == MODALIX_SOM_8G_X64) || (id == MODALIX_SOM_8G_HDMI)) {
+	     || (id == MODALIX_SOM_16G_NOHDMI) || (id == MODALIX_SOM_8G_X64) || (id == MODALIX_SOM_8G_HDMI)
+	     || (id == MODALIX_SOM_16G_NOHDMI_NOUART1) || (id == MODALIX_SOM_8G_HDMI_NOUART1)
+	     || (id == MODALIX_SOM_8G_X64_NOUART1) || (id == MODALIX_SOM_16G_NOUART1)) {
 		val = *((volatile uint32_t *)(SIO1_AHB_START_ADDR + SIO_REG__SIO_OE_ADDR));
 		modalix_writel( (SIO1_AHB_START_ADDR + SIO_REG__SIO_OE_ADDR) , uint32_t, 0x24 | val);
 		modalix_writel( (SIO1_AHB_START_ADDR + SIO_REG__SIO_RT_ADDR) , uint32_t, 0x30);
@@ -273,9 +299,10 @@ static int init_sio(void){
 	modalix_writel( (SIO1_AHB_START_ADDR + 0x1000 + GPIO_REG__GPIO_SWPORTA_CTL_ADDR), uint32_t, 0xf0);
 	modalix_writel( (SIO1_AHB_START_ADDR + SIO_REG__SIO_SIRQ_ADDR), uint32_t, 0xba00);
 
-	if (id == MODALIX_HHHL || id == MODALIX_HHHL_X16 || id == MODALIX_KONTRON ||
-		id == MODALIX_HHHL_V2_1R_WNB)
-		return 0;
+   	if (id == MODALIX_HHHL || id == MODALIX_HHHL_X16 || id == MODALIX_KONTRON ||
+                id == MODALIX_KONTRON_16G ||
+                id == MODALIX_HHHL_V2_1R_WNB || id == MODALIX_HHHL_8G)
+                return 0;
 
 	/* SIO[2] UART2 - M4  console 115200 */
 	modalix_writel( (SIO2_AHB_START_ADDR + SIO_REG__SIO_OE_ADDR) , uint32_t, 0x20);
@@ -306,18 +333,44 @@ void board_debug_uart_init(void)
 
 int arch_cpu_init(void)
 {
-	uint16_t secure_boot = get_secure_boot_status();
-	if (!secure_boot) { //disabled for secure boot
-						// Disable sending of Cache Clean Evict
+	/*
+	 * Disable sending of Cache Clean Evict. CLUSTERCTRL is an EL3 register:
+	 * as BL33 under BL31 (EL2, every flavour) the access traps and BL31
+	 * panics, and BL31 has already set the bit itself. Only a U-Boot
+	 * entered at EL3 with no BL31 below it does this here. Keyed on the
+	 * exception level, not tRoot's secure flag, so it holds for both.
+	 */
+	if (current_el() == 3) {
 		u32 val = read_clusterctrl();
 		val |= 1 << 3;
 		write_clusterctrl(val);
 	}
 #ifdef CONFIG_DEBUG_UART
-	debug_uart_init();
+	/*
+	 * The no-uart1 SoM repurposes the APU console UART as a device
+	 * UART: no boot stage may transmit on it.  Skip the debug console
+	 * but keep the SIO pinmux it would have set up.
+	 */
+	if (IS_NOUART1_SOM(get_board_id()))
+		init_sio();
+	else
+		debug_uart_init();
 #endif
 
 	return 0;
+}
+
+/*
+ * Force the DM console silent on the no-uart1 SoM.  Disabling the uart
+ * nodes in the control dts is not enough: the console device is already
+ * bound before the multi-dtb FIT selects the variant, so it keeps
+ * printing.  This hook, honoured by console_update_silent(), sets
+ * GD_FLG_SILENT from console_init_f() onward (needs CONFIG_SILENT_CONSOLE),
+ * suppressing the banner and every later message on the repurposed UART.
+ */
+int board_silent(void)
+{
+	return IS_NOUART1_SOM(get_board_id());
 }
 
 void init_uart12_clk_div(void)
@@ -341,15 +394,21 @@ int board_init(void)
 	if (IS_ZEBU(id))
 		mem_map[2].size = 0x200000000UL;
 
-	if ((id == MODALIX_SOM_8G) || (id == MODALIX_SOM_8G_X64) || (id == MODALIX_SOM_8G_HDMI))
+	if ((id == MODALIX_SOM_8G) || (id == MODALIX_SOM_8G_X64) || (id == MODALIX_SOM_8G_HDMI) ||  (id == MODALIX_HHHL_8G) ||
+	   (id == MODALIX_SOM_8G_HDMI_NOUART1) || (id == MODALIX_SOM_8G_X64_NOUART1))
 		mem_map[2].size = 0x1c0000000UL;
 
-	if ((id == MODALIX_SOM_16G) || (id == MODALIX_SOM_16G_NOHDMI))
-		mem_map[2].size = 0x380000000UL;
+	/* 16Gig boards give 14Gig usable with ECC enabled */
+        if ((id == MODALIX_SOM_16G) || (id == MODALIX_SOM_16G_NOHDMI) ||
+           (id == MODALIX_SOM_16G_NOHDMI_NOUART1) || (id == MODALIX_SOM_16G_NOUART1) ||
+           (id == MODALIX_KONTRON_16G))
+                mem_map[2].size = 0x380000000UL;
 
 #ifndef CONFIG_DEBUG_UART
 	if ((id == MODALIX_SOM) || (id == MODALIX_SOM_MICRONFLASH) || (id == MODALIX_SOM_V2) || (id == MODALIX_SOM_8G) ||
-	   (id == MODALIX_SOM_16G) || (id == MODALIX_SOM_16G_NOHDMI) || (id == MODALIX_SOM_8G_X64) || (id == MODALIX_SOM_8G_HDMI))
+	   (id == MODALIX_SOM_16G) || (id == MODALIX_SOM_16G_NOHDMI) || (id == MODALIX_SOM_8G_X64) || (id == MODALIX_SOM_8G_HDMI) ||
+	   (id == MODALIX_SOM_16G_NOHDMI_NOUART1) || (id == MODALIX_SOM_8G_HDMI_NOUART1) ||
+	   (id == MODALIX_SOM_8G_X64_NOUART1) || (id == MODALIX_SOM_16G_NOUART1))
 		init_uart12_clk_div();
 #endif
 
@@ -447,6 +506,249 @@ static void print_soc_ip_details(void)
 int modalix_lm96163_fan_init(void);
 #endif
 
+/*
+ * The no-uart1 SoM has no console: board "UART1" (the APU console UART,
+ * Linux ttyS0) is repurposed as a device UART, so the kernel must not
+ * claim it as console.  bootargs_common comes from the default env or a
+ * shipped uboot.env, both of which carry "console=ttyS0,..." — strip any
+ * console= token before the fix_rootfs_* helpers compose bootargs.
+ */
+static void modalix_strip_console_bootarg(void)
+{
+	const char *src = env_get("bootargs_common");
+	char buf[512];
+	char *dst = buf;
+
+	if (!src || strlen(src) >= sizeof(buf))
+		return;
+
+	while (*src) {
+		const char *end = strchr(src, ' ');
+
+		if (!end)
+			end = src + strlen(src);
+		if (strncmp(src, "console=", 8)) {
+			memcpy(dst, src, end - src);
+			dst += end - src;
+			*dst++ = ' ';
+		}
+		src = (*end == ' ') ? end + 1 : end;
+	}
+	while (dst > buf && dst[-1] == ' ')
+		dst--;
+	*dst = '\0';
+	env_set("bootargs_common", buf);
+}
+
+/*
+ * The distro boot scan's name for the eMMC: "${devtype}${devnum}" as the scan
+ * sees it. tRoot only reads the A/B boot file systems from the eMMC, so the
+ * override below has to be pinned to that one device -- the scan is shared
+ * with USB, the SD card (mmc 1) and NVMe, which are walked first and have no
+ * reason to inherit the eMMC's partition numbering.
+ */
+#define SIMA_EMMC_BOOTSLOT_ID	"mmc0"
+
+/*
+ * Publish the eMMC A/B boot partition tRoot loaded this u-boot.bin from, for
+ * the distro boot scan to use in place of scanning for a bootable flag.
+ *
+ * bootslot_part is the partition number, not the slot number, because that is
+ * what the scan consumes: it feeds devplist, which distro_bootpart is drawn
+ * from, and every load in the boot script is relative to that. The boot file
+ * systems are the first two partitions in slot order and U-Boot numbers
+ * partitions from one, so slot A is 1 and slot B is 2.
+ *
+ * Left unset when tRoot said nothing, which is deliberate and is what keeps
+ * this compatible both ways: the scan falls back to the bootable flag and then
+ * to partition 1 exactly as before, so a board pairing this U-Boot with an
+ * older tRoot -- or booting from something that is not an A/B boot slot at all
+ * -- behaves as it did. Only an explicit slot changes anything.
+ */
+/*
+ * The U-Boot environment is a file (uboot.env) on the A/B boot partition the
+ * board booted from, so env reads and saveenv both target the active slot -
+ * the one runtime write the otherwise read-only boot partition allows, and a
+ * development convenience rather than a production path. Falls back to slot
+ * A's partition when tRoot named no slot (older tRoot, or a boot that did
+ * not come from an A/B boot partition), matching the distro scan fallback.
+ */
+char *env_fat_get_dev_part(void)
+{
+	return (shmem_emmc_boot_slot() == 1) ? "0:2" : "0:1";
+}
+
+static void sima_set_boot_slot_part(void)
+{
+	int slot = shmem_emmc_boot_slot();
+
+	if (slot < 0) {
+		env_set("bootslot_id", NULL);
+		env_set("bootslot_part", NULL);
+		return;
+	}
+
+	/* Both halves, because the scan matches on the pair: clearing either one
+	 * disables the override rather than half-applying it. */
+	env_set("bootslot_id", SIMA_EMMC_BOOTSLOT_ID);
+	env_set_ulong("bootslot_part", (unsigned long)slot + 1);
+	printf("tRoot booted eMMC slot %c, boot partition %d\n",
+	       (slot == 1) ? 'B' : 'A', slot + 1);
+}
+
+static void sima_set_boot_count(void)
+{
+	int count = shmem_boot_count();
+
+	/* Cleared when tRoot published none, so a value left in the environment
+	 * by an earlier boot cannot be read as this boot's. */
+	if (count < 0) {
+		env_set("troot_bootcount", NULL);
+		return;
+	}
+
+	env_set_ulong("troot_bootcount", (unsigned long)count);
+	printf("tRoot boot-attempt count %d\n", count);
+}
+
+#define SIMA_ROOTFS_BLKMAP	"rootfs"
+
+static int sima_dm_table_get(const char *table, const char *key, ulong *val)
+{
+	size_t len = strlen(key);
+	const char *p = table;
+
+	while (p) {
+		if (!strncmp(p, key, len) && p[len] == '=') {
+			*val = dectoul(p + len + 1, NULL);
+			return 0;
+		}
+		p = strchr(p, '\n');
+		if (p)
+			p++;
+	}
+
+	return -ENOENT;
+}
+
+/*
+ * The 88x3310 has no non-volatile memory for its firmware, so after a cold
+ * power-on mv3310_load_fw() downloads /lib/firmware/x33x0fw.hdr through
+ * the fs-loader (storage_interface/fw_dev_part). The file is in the
+ * rootfs, a logical volume U-Boot cannot open as a partition.
+ * dm-table.env on the boot partition tRoot booted records where that
+ * slot's volume sits in the LVM partition, the same table the kernel maps
+ * root with, so expose that range as a blkmap device and point the
+ * fs-loader at it.
+ */
+
+static void sima_fw_loader_map_rootfs(void)
+{
+	struct disk_partition lvm;
+	struct blk_desc *emmc, *bd;
+	struct udevice *dev;
+	char table[512], devnum[8];
+	const char *iface;
+	ulong dmoff, dmlen;
+	loff_t len;
+	int ret;
+
+	/*
+	 * User override takes precedence. fw_dev_part without
+	 * storage_interface assume as mmc partition. Any interface other than
+	 * blkmap is left as is. A saved blkmap value is stale, so map again.
+	 */
+	iface = env_get("storage_interface");
+	if (!iface && env_get("fw_dev_part")) {
+		env_set("storage_interface", "mmc");
+		return;
+	}
+
+	if (iface && strcmp(iface, "blkmap"))
+		return;
+
+	env_set("fw_dev_part", NULL);
+
+	/* Only boards whose PHY needs firmware declare a loader */
+	if (!ofnode_valid(ofnode_by_compatible(ofnode_null(), "u-boot,fs-loader")))
+		return;
+
+	emmc = blk_get_dev("mmc", 0);
+	if (!emmc)
+		return;
+
+	/* The boot partition env_fat_get_dev_part() also uses */
+	if (fs_set_blk_dev_with_part(emmc, shmem_emmc_boot_slot() == 1 ? 2 : 1))
+		return;
+
+	if (fs_read("/dm-table.env", map_to_sysmem(table), 0,
+		    sizeof(table) - 1, &len))
+		return;
+	table[len] = '\0';
+
+	if (sima_dm_table_get(table, "dmoff", &dmoff) ||
+	    sima_dm_table_get(table, "dmlen", &dmlen) ||
+	    part_get_info(emmc, env_get_ulong("lvm_partid", 10, 3), &lvm))
+		return;
+
+	ret = blkmap_create(SIMA_ROOTFS_BLKMAP, &dev);
+	if (ret)
+		goto err;
+
+	ret = blkmap_map_linear(dev, 0, dmlen, emmc->bdev, lvm.start + dmoff);
+	if (ret) {
+		blkmap_destroy(dev);
+		goto err;
+	}
+
+	bd = dev_get_uclass_plat(((struct blkmap *)dev_get_plat(dev))->blk);
+	snprintf(devnum, sizeof(devnum), "%d", bd->devnum);
+	env_set("storage_interface", "blkmap");
+	env_set("fw_dev_part", devnum);
+	return;
+
+err:
+	printf("88x3310 firmware: cannot map rootfs: %d\n", ret);
+}
+
+/*
+ * Standalone build only supports non-secure. It ships no kernel-FIT
+ * public key and no signing keys, so a build from it enforces no FIT
+ * signature: required = "conf" is not in effect and FIT images are checked
+ * by hash only. Do not assume otherwise. (sima-uboot-fitkey.sh can embed a
+ * key into the control DTBs, but nothing in this repository invokes it.)
+ *
+ * For a build that does carry a key, on a non-secure boot (tRoot's secure
+ * flag is 0) relax it to hash-only: rewrite every key's "required" to "none"
+ * in the relocated control DTB, so fit_config_verify_required_keys() has
+ * nothing to enforce, while bootm still checks each image's hash ("verify"
+ * stays on). The value is rewritten in place at the same length, so no node
+ * offsets move. Anything other than exactly 0 keeps the key enforced.
+ */
+static void modalix_fit_relax_required_keys(void)
+{
+	void *blob = (void *)gd->fdt_blob;
+	int sig_node, key_node, len;
+	const char *required;
+
+	sig_node = fdt_subnode_offset(blob, 0, FIT_SIG_NODENAME);
+	if (sig_node < 0)
+		return;
+
+	fdt_for_each_subnode(key_node, blob, sig_node) {
+		required = fdt_getprop(blob, key_node, FIT_KEY_REQUIRED, &len);
+		if (!required || len != sizeof("conf") || strcmp(required, "conf"))
+			continue;
+		if (fdt_setprop_inplace(blob, key_node, FIT_KEY_REQUIRED,
+					"none", sizeof("none")))
+			printf("FIT: could not relax key '%s'\n",
+			       fdt_get_name(blob, key_node, NULL));
+		else
+			printf("FIT: non-secure boot, key '%s' not required (hashes still verified)\n",
+			       fdt_get_name(blob, key_node, NULL));
+	}
+}
+
 int board_late_init(void)
 {
 	uint32_t altboot;
@@ -454,8 +756,6 @@ int board_late_init(void)
 	int32_t res = 0, i;
 	unsigned char mac[6];
 	boardinfo_t *info = get_board_info();
-	unsigned char fw_dev_part[4] = { 0 };
-	const char *s = NULL;
 	char bootcmd_str[40];
 	uint16_t secure_boot = 0;
 
@@ -480,33 +780,56 @@ int board_late_init(void)
 		eth_env_get_enetaddr_by_index("eth", i, mac);
 		mac[5]++;
 	}
-	/*
-	 * Interface eth1 phy(88x3310) requires the firmware
-	 * loading done. These environment variables help find
-	 * the firmware image. By default, mmc0:4 is used however
-	 * users can override these to pick different device/partition.
-	 */
-	if (!env_get("storage_interface"))
-		env_set("storage_interface", "mmc");
 
-	if (!env_get("fw_dev_part")) {
-		sprintf(fw_dev_part,"0:");
-		s = env_get("rootfs_partid");
-		strcat(fw_dev_part, s ? s : "4");
-		env_set("fw_dev_part", fw_dev_part);
-	}
+	sima_fw_loader_map_rootfs();
 
 	secure_boot = get_secure_boot_status();
-	if (secure_boot) {
-		env_set("secure_boot_dtbo","secure-boot.dtbo");
-		env_set("secure_boot_mode","1");
-	} else {
-		env_set("secure_boot_dtbo",NULL);
-		env_set("secure_boot_mode",NULL);
-	}
+	/*
+	 * BL31 runs on every flavour, so its PSCI node and the BL31/OP-TEE
+	 * reservations apply to every boot: the memory map is the same whether
+	 * or not OP-TEE was started. ft_board_setup() drops /firmware/optee
+	 * again on a non-secure boot.
+	 */
+	env_set("secure_boot_dtbo", "secure-boot.dtbo");
+	env_set("secure_boot_mode", secure_boot ? "1" : NULL);
+	if (!secure_boot)
+		modalix_fit_relax_required_keys();
 
 	sima_set_dtb_name();
+
+	if (IS_NOUART1_SOM(info->id)) {
+		modalix_strip_console_bootarg();
+		/*
+		 * The repurposed console UART is silenced for OUTPUT only
+		 * (board_silent(): the console device binds before the
+		 * multi-dtb FIT selects the variant, so the dts disable
+		 * cannot help) - its INPUT still feeds autoboot's abort
+		 * check. Customer traffic on the device UART during the
+		 * bootdelay window then aborts into a prompt that is both
+		 * invisible and unusable on a silent console.
+		 * bootdelay=-2 boots unconditionally: no delay, no abort
+		 * check. Set every boot; a prompt is unreachable on this
+		 * board by design, so nothing is lost.
+		 *
+		 * -2 skips only abortboot(); bootcmd execution remains
+		 * interruptible: the hush parser polls ctrlc() on every
+		 * loop iteration and one 0x03 byte from the device UART
+		 * is sticky for the rest of the scripted boot (only
+		 * interactive input clears it). That single byte can
+		 * abort the distro scan into the deliberate wdt-stop
+		 * tail (a counted A/B boot attempt) or silently skip
+		 * the dtbo loop, secure-boot.dtbo included. Turn Ctrl-C
+		 * handling off for good: autoboot_command() only does
+		 * this itself when AUTOBOOT_KEYED is set, and nothing
+		 * on the boot path switches it back on.
+		 */
+		env_set("bootdelay", "-2");
+		disable_ctrlc(1);
+	}
+
 	shmem_ocm_set_uboot_run_mode(1);
+	sima_set_boot_slot_part();
+	sima_set_boot_count();
 	altboot = get_boot_partitions_mode();
 	if (altboot == 0x1) {
 		printf("altbootmode is set in ocm shm, altboot:0x%x \n",altboot);
@@ -522,11 +845,8 @@ int board_late_init(void)
     print_ocm_info();
     print_soc_ip_details();
 
-	/*
-	 * Persist freshly captured QB blob to vfat 0:3 as DDR_TRAI.BIN.
-	 * No-op on warm boot (capture is gated to cold boots only).
-	 */
-	sima_ddr_save_pending_tuning();
+	if (!sima_ddr_quickboot_active())
+		sima_ddr_save_pending_tuning();
 
 #if IS_ENABLED(CONFIG_DM_I2C)
 	/*
@@ -537,7 +857,11 @@ int board_late_init(void)
 	if (info->id == MODALIX_SOM || info->id == MODALIX_SOM_MICRONFLASH ||
 	    info->id == MODALIX_SOM_V2 || info->id == MODALIX_SOM_8G ||
 	    info->id == MODALIX_SOM_8G_X64 || info->id == MODALIX_SOM_8G_HDMI ||
-	    info->id == MODALIX_SOM_16G || info->id == MODALIX_SOM_16G_NOHDMI)
+	    info->id == MODALIX_SOM_16G || info->id == MODALIX_SOM_16G_NOHDMI ||
+	    info->id == MODALIX_SOM_16G_NOHDMI_NOUART1 ||
+	    info->id == MODALIX_SOM_8G_HDMI_NOUART1 ||
+	    info->id == MODALIX_SOM_8G_X64_NOUART1 ||
+	    info->id == MODALIX_SOM_16G_NOUART1)
 		modalix_lm96163_fan_init();
 #endif
 
@@ -567,6 +891,39 @@ int ft_board_setup(void *blob, struct bd_info *bd)
 	char *ep = NULL;
 	uint64_t dmscma_size = SZ_1G;
 	unsigned char mac[ARP_HLEN];
+
+	/*
+	 * Publish the efuse board ID to Linux: nothing on the running system
+	 * can read the efuse, and the update engine needs the ID to check a
+	 * bundle's hardware compatibility (userspace derives /etc/hwrevision
+	 * from this property). tRoot and U-Boot both already know the ID;
+	 * this is just the last hop.
+	 */
+	nodeoffset = fdt_path_offset(blob, "/chosen");
+	if (nodeoffset >= 0) {
+		res = fdt_setprop_u32(blob, nodeoffset, "simaai,board-id",
+				      get_board_id());
+		if (res < 0)
+			printf("Cannot set /chosen simaai,board-id: %s\n",
+			       fdt_strerror(res));
+	}
+
+	/*
+	 * secure-boot.dtbo is applied on every boot (board_late_init) so the
+	 * memory map is the same everywhere, but OP-TEE only runs on a secure
+	 * boot: elsewhere BL2 skipped it, and a /firmware/optee node would have
+	 * the kernel probe a TEE that is not there. Done before the early
+	 * returns below.
+	 */
+	if (!get_secure_boot_status()) {
+		nodeoffset = fdt_path_offset(blob, "/firmware/optee");
+		if (nodeoffset >= 0) {
+			res = fdt_del_node(blob, nodeoffset);
+			if (res < 0)
+				printf("Cannot remove /firmware/optee: %s\n",
+				       fdt_strerror(res));
+		}
+	}
 
 	/* update mac addresses */
 	for (i=0; i < 4; i++) {
@@ -724,16 +1081,31 @@ static void get_pcie_reg_info(void)
            *((u32 *)(PCIE_APB_START_ADDR + PRC_REG__IOMUX_REG__IOMUX_REG_0_ADDR)));
 }
 
+static const char *uboot_src_str(uint8_t src)
+{
+  /* Mapping matches tRoot's u_boot_src encoding. */
+  static const char * const names[] = {
+    [0] = "emmc",
+    [1] = "sdcard",
+    [2] = "spi flash",
+  };
+  if (src < ARRAY_SIZE(names) && names[src])
+    return names[src];
+  return "unknown";
+}
+
 static int print_ocm_info(void) {
   boardinfo_t *info = get_board_info();
   uint32_t pcieEn = get_pcie_enabled();
+  int bootcnt = shmem_boot_count();
 
   printf("Board: %s\n", info->name);
-  printf("Board-id: %d\n", info->id);
+  printf("Board-id: 0x%x\n", info->id);
   printf("Secure-boot: %d\n", get_secure_boot_status());
   printf("Alt-boot: %d\n", get_boot_partitions_mode());
+  printf("Boot-attempt count: %d\n", bootcnt);
   printf("pcie-enabled: %d\n", pcieEn);
-  printf("u-boot src: %d\n", shmem_get_uboot_src());
+  printf("u-boot src: %s\n", uboot_src_str(shmem_get_uboot_src()));
   printf("U-boot device tree name: %s.dtb\n", info->ubootdtb);
   printf("Linux device tree name: %s\n", info->linuxdtb);
 

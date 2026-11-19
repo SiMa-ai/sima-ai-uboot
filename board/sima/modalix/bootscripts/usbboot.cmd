@@ -15,13 +15,31 @@ test -n "$target_rootfs" || target_rootfs_=cpio; fix_cmd=fix_rootfs_${target_roo
 
 fatload usb ${usbdev}:${usbpart} $fdt_addr $fdt_name;
 fdt addr ${fdt_addr}
-#Loop through provided dtbos and apply them
-for dtbo in ${dtbos}; do
+#Loop through provided dtbos and apply them. secure_boot_dtbo (set by U-Boot on
+# every boot) carries the PSCI node and the BL31/OP-TEE reservations.
+for dtbo in ${dtbos} ${secure_boot_dtbo}; do
 	fdt resize ${dtb_resize}
 	fatload usb ${usbdev}:${usbpart} ${dtbo_addr} ${overlay_dir}/${dtbo}
 	fdt apply ${dtbo_addr}
 done
 
-fatload usb ${usbdev}:${usbpart} $kernel_addr Image;
-test "$target_rootfs_" = "cpio" &&  fatload usb ${usbdev}:${usbpart} $cpio_addr $cpio_name && booti_initrd_=$cpio_addr:$cpio_size;
-booti $kernel_addr $booti_initrd_ $fdt_addr
+# The kernel is a FIT, booted via bootm -- same as mmcboot.cmd. U-Boot carries a
+# `required` pubkey in its control DTB: on a secure boot it enforces the FIT
+# signature, on a non-secure one it relaxes that at boot and checks only the
+# image hashes. USB is the most attacker-reachable of the three load paths, so
+# a raw `booti` here would be the easiest way around the signed-FIT check.
+#
+# fit_addr stages the FIT high and must NOT overlap [kernel_addr, +Image], or
+# bootm aborts when it copies the kernel down to its load address. It must not
+# overlap [cpio_addr, +cpio] either: at 0x1100000000 the cpio can be up to
+# 2 GiB; a palette one is ~1.5 GB and ran over the old 0x10A0000000. The
+# initrd length is the loaded filesize, not the fixed cpio_size default.
+setenv kernel_file "fitImage"
+setenv fit_addr 0x1100000000
+fatload usb ${usbdev}:${usbpart} ${fit_addr} ${kernel_file};
+test "$target_rootfs_" = "cpio" &&  fatload usb ${usbdev}:${usbpart} $cpio_addr $cpio_name && booti_initrd_=$cpio_addr:$filesize;
+# Cleanup RAM variables before execution, so a failed bootm or a user stopping
+# at the prompt does not leave them around to be accidentally saved.
+setenv kernel_file
+setenv secure_boot_dtbo
+bootm ${fit_addr}#conf ${booti_initrd_} ${fdt_addr}

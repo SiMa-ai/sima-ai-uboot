@@ -25,6 +25,7 @@
 #include <console.h>
 #include <dm/device_compat.h>
 #include <dm/devres.h>
+#include <env.h>
 #include <errno.h>
 #include <linux/bitfield.h>
 #include <linux/bitops.h>
@@ -336,7 +337,7 @@ static int mv3310_load_fw(struct phy_device *phydev)
 	u16 csum;
 	int err;
 	u8 *data;
-	size_t size;
+	int size;
 
 	if (!CONFIG_IS_ENABLED(FS_LOADER))
 		return 0;
@@ -356,7 +357,15 @@ static int mv3310_load_fw(struct phy_device *phydev)
 
 	size = request_firmware_into_buf(fsdev, chip->firmware_path,
 						data, MAX_FW_SIZE, 0);
-	if ((size < 0) || (size & 1)) {
+	if (size < 0) {
+		printf("%s: cannot read %s from %s %s: %d\n", phydev->dev->name,
+		       chip->firmware_path, env_get("storage_interface"),
+		       env_get("fw_dev_part"), size);
+		err = size;
+		goto release;
+	}
+
+	if (size & 1) {
 		err = -EINVAL;
 		goto release;
 	}

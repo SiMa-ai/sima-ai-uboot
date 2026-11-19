@@ -115,7 +115,7 @@ void gzwrite_progress_finish(int returnval,
 	}
 }
 
-int gzwrite(unsigned char *src, int len,
+int gzwrite(unsigned char *src, ulong len,
 	    struct blk_desc *dev,
 	    unsigned long szwritebuf,
 	    ulong startoffs,
@@ -167,8 +167,15 @@ int gzwrite(unsigned char *src, int len,
 	if ((flags & HEAD_CRC) != 0)
 		i += 2;
 
-	if (i >= len-8) {
+	/* len is unsigned now, so reject runts before len-8 can wrap. */
+	if (len < 18 || (ulong)i >= len - 8) {
 		puts("Error: gunzip out of data in header");
+		return -1;
+	}
+
+	/* zlib feeds the stream through a 32-bit avail_in. */
+	if (len > 0xffffffffUL) {
+		printf("%s: compressed size %lu exceeds 4GiB\n", __func__, len);
 		return -1;
 	}
 

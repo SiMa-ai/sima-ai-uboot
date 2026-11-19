@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Copyright (c) 2026 SiMa ai
+ */
+
+#include "simaai-modalix-kontron.dts"
+
+/ {
+	model = "SiMa.ai Modalix Kontron 16Gig Board";
+
+	/* 16GB (2 x 8GB, single rank), 14GB usable with ECC enabled */
+	memory@1000000000 {
+		device_type = "memory";
+		reg = <0x10 0x00000000 0x3 0x80000000>;
+	};
+};

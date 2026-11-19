@@ -229,14 +229,23 @@ void sima_ddr_init(void)
 		debug("DDR INIT: Initialization of controller %d completed!\n", j);
 	}
 
+	/*
+	 * Modalix: seq4 no longer contains the DDRC scrubber walk or the
+	 * PCTRL AXI-port enable — those moved to a single SW routine that
+	 * kicks all 8 DDRCs' scrubbers off in parallel and only enables
+	 * each PCTRL after the corresponding scrub reports done.
+	 */
+#if defined(CONFIG_TARGET_MODALIX)
+	if (res == 0) {
+		res = sima_ddr_parallel_scrub(ddrc, summary);
+	}
+#endif
+
 	if(res == 0) {
 		printf("DDR INIT: DDR initialization successful for all controllers\n");
 	}
 	else {
 		printf("DDR INIT: Error. Some initialization sequences failed\n");
-#ifndef CONFIG_CMD_DDR
-		while (1);
-#endif
 	}
 
 	printf("DDR INITIALIZATION SUMMARY\n");
@@ -245,6 +254,17 @@ void sima_ddr_init(void)
 			continue;
 
 		printf("DDR %d: %s\n", j, summary[j]?"PASSED":"FAILED");
+	}
+
+	/*
+	 * Hang AFTER the summary is printed so the operator can see which
+	 * DMS failed in the serial log. Preserves the CONFIG_CMD_DDR escape
+	 * hatch for interactive DDR debug builds.
+	 */
+	if (res != 0) {
+#ifndef CONFIG_CMD_DDR
+		while (1);
+#endif
 	}
 
 #if defined(CONFIG_TARGET_MODALIX)

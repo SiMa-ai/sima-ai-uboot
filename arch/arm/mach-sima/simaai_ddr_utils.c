@@ -652,6 +652,181 @@ void board_specific_mr_settings(uint32_t phybase, uint32_t addr, chip_settings_t
 }
 #endif
 
+#if defined(CONFIG_TARGET_MODALIX)
+/* ------------------------------------------------------------------------
+ * Parallel DDR scrubber (formerly inlined in seq4 / PHY_INIT_DDR_FINAL).
+ *
+ * DDRC0 and DDRC1 within a DMS share the same ddrc_base; DDRC0 registers
+ * live at offset 0x000..., DDRC1 at offset 0x010....
+ *
+ * Only the trigger + poll + stop + PCTRL are handled here — those are
+ * what wrap the multi-second hardware walk and need to run in parallel
+ * across all 8 DDRCs. Setup (SBRCTL=arm, SBRWDATA0, SBRSTART0/1,
+ * SBRRANGE0/1) stays in seq4_init_ddr_modalix[] as normal WRITE /
+ * WRITE_FREQ entries so the auto-gen table remains the single source
+ * of truth for those register values.
+ * ------------------------------------------------------------------------ */
+
+/* Only the registers SW touches — trigger, done-status, port-control. */
+#define SBR_CTL_DDRC0		0x000200e0
+#define SBR_CTL_DDRC1		0x010200e0
+#define SBR_STAT_DDRC0		0x000200e4
+#define SBR_STAT_DDRC1		0x010200e4
+#define PCTRL_DDRC0		0x00020090
+#define PCTRL_DDRC1		0x01020090
+
+/*
+ * SBRCTL bit layout (DW LPDDR54 controller):
+ *   [0]  scrub_en         — enable scrubber walk
+ *   [24] scrub_mode       — 1 = write mode (pattern fill), 0 = read mode
+ * seq4 leaves the scrubber armed with mode=write, scrub_en=0
+ * (SBRCTL = 0x01000000). SW then writes:
+ *   SBRCTL_START = mode=write, scrub_en=1 — kicks the walk off
+ *   SBRCTL_STOP  = 0                       — disable after done
+ *
+ * SBRSTAT bit [1] = scrub_done — 0 while walking, 1 when the full
+ * address range configured via SBRRANGE0/RANGE1 has been written.
+ */
+#define SBRCTL_START		0x01000001u
+#define SBRCTL_STOP		0x00000000u
+#define SBRSTAT_DONE		0x00000002u
+#define PCTRL_ENABLE		0x00000001u
+
+/*
+ * Scrub-done poll ceiling. A single DDRC scrubs its whole allocation
+ * (up to ~16GB on x8_2R_16Gb). Empirical wall-clock per DDRC is
+ * ~1-2s; 60s here is ~30x margin against controller stalls or
+ * unexpectedly slow scrub rates. Polling granularity is 1us via udelay,
+ * so the loop hits the timer bound only on genuine hangs, not on the
+ * fast happy path (early break the moment all DDRCs report done).
+ */
+#define SBR_DONE_TIMEOUT_US	(60u * 1000u * 1000u)
+
+static inline uint32_t sbr_read_stat(uint32_t base, uint32_t off)
+{
+	return *((volatile uint32_t*)((uint64_t)(base + off)));
+}
+
+int32_t sima_ddr_parallel_scrub(ddrc_t *ddrc, uint32_t *summary)
+{
+	uint32_t j, ddrc_mask;
+	uint64_t t0, t1, freq;
+	uint32_t timeout;
+	uint8_t done_ddrc0[PHY_DDR_MAX_CONTROLLERS] = {0};
+	uint8_t done_ddrc1[PHY_DDR_MAX_CONTROLLERS] = {0};
+	int32_t ret = 0;
+
+	if (!ddrc || !ddrc->settings || !summary)
+		return -1;
+
+	ddrc_mask = ddrc->settings->ddrc_mask;
+
+	asm volatile("mrs %0, cntvct_el0" : "=r"(t0));
+	asm volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+
+	/*
+	 * seq4 already programmed SBRCTL=INIT (armed, not started), SBRWDATA0,
+	 * SBRSTART0/1, SBRRANGE0 (per-DDR-type via WRITE_FREQ), SBRRANGE1 on
+	 * every DDRC as part of the per-DMS training loop. Phase A (kick),
+	 * Phase B (poll), Phase C (stop + PCTRL) are all we own.
+	 *
+	 * Phase A — kick off all scrubbers back-to-back. Each SBRCTL=START
+	 * write races the DRAM walk in parallel with its siblings, rather
+	 * than serially.
+	 */
+	for (j = 0; j < PHY_DDR_MAX_CONTROLLERS; j++) {
+		uint32_t base;
+
+		if (!(ddrc_mask & (1u << j)))
+			continue;
+		base = ddrc->addrs[j].ddrc_base;
+
+		do_apb_write(base, SBR_CTL_DDRC0, SBRCTL_START);
+		do_apb_write(base, SBR_CTL_DDRC1, SBRCTL_START);
+	}
+
+	/*
+	 * Phase B — poll SBRSTAT.scrub_done on every enabled DDRC. Track
+	 * done per (DMS, sub-controller) so a slow DDRC doesn't cause us
+	 * to re-read siblings that already finished. One udelay(1) per
+	 * pass keeps CPU bus pressure low without meaningful latency loss
+	 * against a ~seconds scrub walk.
+	 */
+	timeout = SBR_DONE_TIMEOUT_US;
+	while (timeout > 0) {
+		uint32_t all_done = 1;
+
+		for (j = 0; j < PHY_DDR_MAX_CONTROLLERS; j++) {
+			uint32_t base;
+
+			if (!(ddrc_mask & (1u << j)))
+				continue;
+			base = ddrc->addrs[j].ddrc_base;
+
+			if (!done_ddrc0[j]) {
+				if (sbr_read_stat(base, SBR_STAT_DDRC0) & SBRSTAT_DONE)
+					done_ddrc0[j] = 1;
+				else
+					all_done = 0;
+			}
+			if (!done_ddrc1[j]) {
+				if (sbr_read_stat(base, SBR_STAT_DDRC1) & SBRSTAT_DONE)
+					done_ddrc1[j] = 1;
+				else
+					all_done = 0;
+			}
+		}
+		if (all_done)
+			break;
+		udelay(1);
+		timeout--;
+	}
+
+	/*
+	 * Phase C — disable scrubber on every DDRC (even failed ones, so
+	 * we don't leave hardware in an armed state), mark timeouts in
+	 * summary[], and enable PCTRL only on DMSes where BOTH internal
+	 * DDRCs scrubbed successfully. Any un-scrubbed cell + ECC = MCE
+	 * on first read, so we deliberately leave the AXI port closed on
+	 * the failing side; the caller will hang after summary anyway.
+	 */
+	for (j = 0; j < PHY_DDR_MAX_CONTROLLERS; j++) {
+		uint32_t base;
+
+		if (!(ddrc_mask & (1u << j)))
+			continue;
+		base = ddrc->addrs[j].ddrc_base;
+
+		do_apb_write(base, SBR_CTL_DDRC0, SBRCTL_STOP);
+		do_apb_write(base, SBR_CTL_DDRC1, SBRCTL_STOP);
+
+		if (!done_ddrc0[j] || !done_ddrc1[j]) {
+			printf("DDR SCRUB: DMS %u TIMEOUT (ddrc0_done=%u ddrc1_done=%u)\n",
+			       j, done_ddrc0[j], done_ddrc1[j]);
+			summary[j] = 0;
+			ret = -1;
+			continue;
+		}
+
+		do_apb_write(base, PCTRL_DDRC0, PCTRL_ENABLE);
+		do_apb_write(base, PCTRL_DDRC1, PCTRL_ENABLE);
+	}
+
+	asm volatile("mrs %0, cntvct_el0" : "=r"(t1));
+	{
+		uint64_t us = (t1 - t0) * 1000000ULL / (freq ? freq : 1);
+
+		printf("DDR SCRUB: parallel scrub across %d DMS took %llu us (%llu.%03llu s)\n",
+		       __builtin_popcount(ddrc_mask),
+		       (unsigned long long)us,
+		       (unsigned long long)(us / 1000000ULL),
+		       (unsigned long long)((us / 1000ULL) % 1000ULL));
+	}
+
+	return ret;
+}
+#endif /* CONFIG_TARGET_MODALIX */
+
 #ifdef CONFIG_CMD_DDR
 
 static inline uint32_t do_apb_read_nocheck(uint32_t base, uint32_t regoff)

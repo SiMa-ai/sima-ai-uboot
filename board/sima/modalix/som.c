@@ -176,3 +176,35 @@ const boardinfo_t boardinfo_modalix_som_16g_nohdmi = {
 	.ubootdtb = "simaai-modalix-som_16g",
 	.linuxdtb = "modalix-som_16g.dtb",
 };
+
+const boardinfo_t boardinfo_modalix_som_16g_nohdmi_nouart1 = {
+	.name = "SiMa.ai Modalix SoM 16Gig No HDMI No UART1 Board",
+	.id = MODALIX_SOM_16G_NOHDMI_NOUART1,
+	.ddr = &ddrc_settings_simaai_som_16g,
+	.ubootdtb = "simaai-modalix-som_16g_nouart1",
+	.linuxdtb = "modalix-som_16g_nouart1.dtb",
+};
+
+const boardinfo_t boardinfo_modalix_som_8g_hdmi_nouart1 = {
+	.name = "SiMa.ai Modalix SoM 8Gig hdmi No UART1 board",
+	.id = MODALIX_SOM_8G_HDMI_NOUART1,
+	.ddr = &ddrc_settings_simaai_som_8g_x64,
+	.ubootdtb = "simaai-modalix-som_8g_nouart1",
+	.linuxdtb = "modalix-som_8g_x64_nouart1.dtb",
+};
+
+const boardinfo_t boardinfo_modalix_som_16g_nouart1 = {
+	.name = "SiMa.ai Modalix SoM 16Gig No UART1 board",
+	.id = MODALIX_SOM_16G_NOUART1,
+	.ddr = &ddrc_settings_simaai_som_16g,
+	.ubootdtb = "simaai-modalix-som_16g_nouart1",
+	.linuxdtb = "modalix-som_16g_nouart1.dtb",
+};
+
+const boardinfo_t boardinfo_modalix_som_8g_x64_nouart1 = {
+	.name = "SiMa.ai Modalix SoM 8Gig single DRAM No UART1 board",
+	.id = MODALIX_SOM_8G_X64_NOUART1,
+	.ddr = &ddrc_settings_simaai_som_8g_x64,
+	.ubootdtb = "simaai-modalix-som_8g_nouart1",
+	.linuxdtb = "modalix-som_8g_x64_nouart1.dtb",
+};

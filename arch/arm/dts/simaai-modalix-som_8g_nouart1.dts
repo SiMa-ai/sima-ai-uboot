@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Copyright (c) 2026 SiMa ai
+ */
+
+/dts-v1/;
+
+#include "simaai-modalix.dtsi"
+#include "simaai-modalix-som-common.dtsi"
+
+/ {
+	model = "SiMa.ai Modalix SoM 8Gig No UART1 Board";
+
+	chosen {
+		bootargs = "root=/dev/ram0 rw rootfstype=ramfs";
+	};
+
+	memory@1000000000 {
+		device_type = "memory";
+		reg = <0x10 0x00000000 0x1 0xC0000000>;
+	};
+};
+
+/*
+ * Headless variant: board "UART1" (the APU console UART, &uart0 here) is
+ * repurposed as a device UART, so no boot stage may transmit on it.  With
+ * every uart disabled and CONFIG_REQUIRE_SERIAL_CONSOLE unset, DM serial
+ * runs without a console device and drops all output.
+ */
+&uart0 {
+	status = "disabled";
+};
+
+&uart3 {
+	status = "disabled";
+};
+
+/*
+ * Drive SIO1 GPIO2 (the usb_uart12 line) low to enable USB on the USB-C
+ * connector; the board's pull-up muxes that connector to UART, and the
+ * shared SoM default hogs the line high.  Full node so it stands on its
+ * own in the debug build, where som-common's usb-hog is compiled out
+ * (#ifndef CONFIG_DEBUG_UART_BOARD_INIT).  The gpio-hog overrides the
+ * high level init_sio() sets early, once the gpio controller probes.
+ */
+&port1 {
+	usb-hog {
+		gpio-hog;
+		gpios = <2 GPIO_ACTIVE_HIGH>;
+		/delete-property/ output-high;
+		output-low;
+		line-name = "usb_uart12";
+	};
+};

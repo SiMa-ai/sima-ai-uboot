@@ -94,6 +94,13 @@ ddrc_settings_t ddrc_settings_simaai_hhhl_V2_1R = {
 	.chip_settings = HHHL_V2_1R_CHIP_SETTINGS,
 };
 
+ddrc_settings_t ddrc_settings_simaai_hhhl_8g = {
+        .ddrc_mask = 0x3,
+        .type = PHY_DDR_3200_X16_1R_16Gb,
+        .chip_settings = HHHL_V2_1R_CHIP_SETTINGS,
+};
+
+
 extern ddrc_settings_t ddrc_settings_simaai_dvt8;
 extern ddrc_settings_t ddrc_settings_simaai_dvt16;
 
@@ -135,4 +142,12 @@ const boardinfo_t boardinfo_modalix_hhhl_v2_1r_wnb = {
 	.ddr = &ddrc_settings_simaai_hhhl_V2_1R,
 	.ubootdtb = "simaai-modalix-hhhl_v2_1r",
 	.linuxdtb = "modalix-hhhl_1r.dtb",
+};
+
+const boardinfo_t boardinfo_modalix_hhhl_v2_8g = {
+	.name = "SiMa.ai Modalix HHHL V2 8GB DDR X16 1-rank ",
+	.id = MODALIX_HHHL_8G,
+	.ddr = &ddrc_settings_simaai_hhhl_8g,
+	.ubootdtb = "simaai-modalix-hhhl_8g",
+	.linuxdtb = "modalix-hhhl_8g.dtb",
 };

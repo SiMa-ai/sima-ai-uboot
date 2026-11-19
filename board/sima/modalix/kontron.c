@@ -95,10 +95,25 @@ ddrc_settings_t ddrc_settings_simaai_kontron = {
 	.chip_settings = KONTRON_CHIP_SETTINGS,
 };
 
+/* 16GB total: 2 x 8GB single-rank devices */
+ddrc_settings_t ddrc_settings_simaai_kontron_16g = {
+	.ddrc_mask = 0xf,
+	.type = PHY_DDR_3200_X16_1R_16Gb_8GB,
+	.chip_settings = KONTRON_CHIP_SETTINGS,
+};
+
 const boardinfo_t boardinfo_modalix_kontron = {
 	.name = "SiMa.ai Modalix Kontron board",
 	.id = MODALIX_KONTRON,
 	.ddr = &ddrc_settings_simaai_kontron,
 	.ubootdtb = "simaai-modalix-kontron",
 	.linuxdtb = "modalix-kontron.dtb",
+};
+
+const boardinfo_t boardinfo_modalix_kontron_16g = {
+	.name = "SiMa.ai Modalix Kontron 16Gig board",
+	.id = MODALIX_KONTRON_16G,
+	.ddr = &ddrc_settings_simaai_kontron_16g,
+	.ubootdtb = "simaai-modalix-kontron_16g",
+	.linuxdtb = "modalix-kontron_16g.dtb",
 };

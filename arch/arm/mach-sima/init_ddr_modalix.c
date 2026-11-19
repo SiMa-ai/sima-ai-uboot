@@ -19439,6 +19439,19 @@ init_element_t seq4_init_ddr_modalix[] = {
     { .type=PHY_INIT_TYPE_WRITE, .addr=0x01010100, .value=0x00000019 }, // DERATECTL0;
     { .type=PHY_INIT_TYPE_WRITE, .addr=0x00000a80, .value=0x00003c44 }, // DQSOSCCTL0;
     { .type=PHY_INIT_TYPE_WRITE, .addr=0x01000a80, .value=0x00003c44 }, // DQSOSCCTL0;
+    /*
+     * Scrubber SETUP stays here (constant register values, per-DDRC —
+     * runs in microseconds per DMS as part of the training loop). Only
+     * the scrubber TRIGGER (SBRCTL=0x01000001), the SBRSTAT done POLL,
+     * the SBRCTL=0 STOP, and the PCTRL AXI-port enable are stripped —
+     * those are what wrap the multi-second hardware walk, so they move
+     * to sima_ddr_parallel_scrub() (arch/arm/mach-sima/simaai_ddr_utils.c)
+     * which fires all 8 DDRCs concurrently after the per-DMS seq4 loop
+     * closes.
+     *
+     * SBRRANGE0 stays WRITE_FREQ + .unique_vals (per-DDR-type value from
+     * the auto-gen table). SW does not touch it.
+     */
     { .type=PHY_INIT_TYPE_WRITE, .addr=0x000200e0, .value=0x01000000 }, // SBRCTL;
     { .type=PHY_INIT_TYPE_WRITE, .addr=0x010200e0, .value=0x01000000 }, // SBRCTL;
     { .type=PHY_INIT_TYPE_WRITE, .addr=0x000200e8, .value=0xaaaaaaaa }, // SBRWDATA0;
@@ -19451,14 +19464,6 @@ init_element_t seq4_init_ddr_modalix[] = {
     { .type=PHY_INIT_TYPE_WRITE_FREQ, .addr=0x010200f8, .value=0xdfffffff }, // SBRRANGE0;
     { .type=PHY_INIT_TYPE_WRITE, .addr=0x000200fc, .value=0x00000000 }, // SBRRANGE1;
     { .type=PHY_INIT_TYPE_WRITE, .addr=0x010200fc, .value=0x00000000 }, // SBRRANGE1;
-    { .type=PHY_INIT_TYPE_WRITE, .addr=0x000200e0, .value=0x01000001 }, // SBRCTL;
-    { .type=PHY_INIT_TYPE_WRITE, .addr=0x010200e0, .value=0x01000001 }, // SBRCTL;
-    { .type=PHY_INIT_TYPE_POLL, .addr=0x000200e4, .value=0x00000002 }, // SBRSTAT
-    { .type=PHY_INIT_TYPE_POLL, .addr=0x010200e4, .value=0x00000002 }, // SBRSTAT
-    { .type=PHY_INIT_TYPE_WRITE, .addr=0x000200e0, .value=0x00000000 }, // SBRCTL;
-    { .type=PHY_INIT_TYPE_WRITE, .addr=0x010200e0, .value=0x00000000 }, // SBRCTL;
-    { .type=PHY_INIT_TYPE_WRITE, .addr=0x00020090, .value=0x00000001 }, // PCTRL;
-    { .type=PHY_INIT_TYPE_WRITE, .addr=0x01020090, .value=0x00000001 }, // PCTRL;
 };
 
 static init_element_t seq4_init_ddr_modalix_PHY_DDR_1600_X8_2R_16Gb[] = {

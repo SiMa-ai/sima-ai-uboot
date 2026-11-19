@@ -977,6 +977,16 @@ int console_assign(int file, const char *devname)
 	return -1;
 }
 
+/*
+ * Boards with no usable console (e.g. a SoM whose console UART is
+ * repurposed as a device UART) force silent unconditionally, independent
+ * of the 'silent' environment variable. Weak default: not forced.
+ */
+__weak int board_silent(void)
+{
+	return 0;
+}
+
 /* return true if the 'silent' flag is removed */
 static bool console_update_silent(void)
 {
@@ -990,7 +1000,7 @@ static bool console_update_silent(void)
 		return false;
 	}
 
-	if (env_get("silent")) {
+	if (env_get("silent") || board_silent()) {
 		gd->flags |= GD_FLG_SILENT;
 		return false;
 	}

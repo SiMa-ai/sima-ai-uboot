@@ -19,7 +19,6 @@
 	fs_loader0: fs-loader {
 		bootph-all;
 		compatible = "u-boot,fs-loader";
-		phandlepart = <&emmc 4>;
 	};
 
 	aliases {

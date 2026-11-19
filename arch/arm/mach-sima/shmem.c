@@ -38,6 +38,16 @@ typedef struct __attribute__((packed))
          * on a successful warm boot (with valid DDR_TRAI.BIN). */
         uint32_t ddr_tuning_available;
         uint32_t ddr_tuning_address;
+        /* A/B: the boot0 slot BBR booted in SPI-NOR (0=A, 1=B). Not read here
+         * yet, but it has to be declared to reach the field after it: the
+         * structure is packed and tRoot writes both, so leaving it out would
+         * put emmc_boot_slot four bytes early and read this instead. */
+        uint32_t active_slot;
+        /* A/B: the eMMC boot file system tRoot loaded this u-boot.bin from,
+         * AB_EMMC_SLOT_* encoded. See shmem_emmc_boot_slot(). */
+        uint32_t emmc_boot_slot;
+        /* boot-attempt count tRoot provides */
+        uint32_t boot_retry_count;
 } shmem_ocm_s;
 volatile shmem_ocm_s *shmem_ocm_addr = (volatile shmem_ocm_s *)(SHMEM_OCM_ADDR);
 #define VERIFY_IMAGE (6)
@@ -65,6 +75,35 @@ uint32_t get_boot_partitions_mode( void )
     return (shmem_ocm_addr->altboot);
 }
 
+/*
+ * The eMMC A/B boot file system tRoot read this u-boot.bin out of, or -1 when
+ * tRoot did not say.
+ *
+ * It reports where tRoot actually succeeded, not where it meant to go, which
+ * is the point of being told rather than working it out again: tRoot tries the
+ * other slot when the first will not mount, and a marker on the disk cannot
+ * describe that. Everything U-Boot goes on to load -- boot script, kernel,
+ * device trees, dm-table.env -- is a file on this one file system, so reading
+ * the slot from tRoot is what keeps the two stages on the same one.
+ *
+ * -1 covers a tRoot older than the field, and any boot that did not come from
+ * an A/B boot file system at all (raw partitions, SD card, SPI-NOR), both of
+ * which leave the field unwritten. The tag is what makes that detectable:
+ * slot A encodes as nonzero, so an untouched field cannot pass for it.
+ */
+int shmem_emmc_boot_slot(void)
+{
+    uint32_t v;
+
+    invalidate_dcache_range(SHMEM_OCM_ADDR, SHMEM_OCM_ADDR + 1024);
+    v = shmem_ocm_addr->emmc_boot_slot;
+
+    if (!AB_EMMC_SLOT_IS_VALID(v))
+        return -1;
+
+    return (int)AB_EMMC_SLOT_GET(v);
+}
+
 void shmem_ocm_set_uboot_run_mode(uint32_t state)
 {
     shmem_ocm_addr->uboot_run_status =  state;
@@ -80,6 +119,20 @@ uint32_t get_mla_freq( void )
 uint32_t get_pcie_enabled( void )
 {
     return (shmem_ocm_addr->pcie_enabled);
+}
+
+/* How many boots this power cycle already failed before this one. Returns -1
+ * when tRoot published no count, which is not the same as a count of zero. */
+int shmem_boot_count(void)
+{
+    uint32_t v;
+
+    invalidate_dcache_range(SHMEM_OCM_ADDR, SHMEM_OCM_ADDR + 1024);
+    v = shmem_ocm_addr->boot_retry_count;
+    if (!AB_BOOTCNT_IS_VALID(v))
+        return -1;
+
+    return (int)AB_BOOTCNT_GET(v);
 }
 
 uint16_t shmem_ddr_init_done(void)
