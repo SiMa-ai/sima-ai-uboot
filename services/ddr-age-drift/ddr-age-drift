@@ -1,0 +1,123 @@
+#!/bin/sh
+#
+# ddr-age-drift - refresh u-boot DDR training data to compensate for DDR
+# aging drift, based on accumulated board operating time.
+#
+# Quickboot caches the DDR training parameters in /boot/DDR_TRAI.BIN so later
+# boots can skip full training. That cache has to be renewed periodically. 
+# modalix has no RTC and no guaranteed network, so wall-clock time is not trustworthy; 
+# instead we accumulate operating (power-on) time from the monotonic /proc/uptime 
+# into a persisted counter and act once it crosses the threshold. 
+# Operating time also tracks thermal aging more directly than calendar time.
+#
+# A single systemd timer runs this script at boot and periodically. Each run:
+#   * accumulates operating time, surviving any number of reboots;
+#   * when the threshold is reached, removes the blob and "arms" a refresh so
+#     u-boot re-trains DDR and regenerates it on the next boot;
+#   * restarts the accumulation window only after that reboot, so a freshly
+#     trained blob always gets a full interval (never discarded early);
+#   * while a refresh is armed but not yet applied, warns logged-in users to
+#     reboot. It NEVER reboots automatically.
+#
+set -eu
+
+# --- Tunables
+DDR_TRAINING_FILE=/boot/DDR_TRAI.BIN
+STATE_DIR=/var/lib/ddr-age-drift
+MAX_OPERATING_DAYS=180
+# Test hook: if > 0, used verbatim as the threshold in seconds (bypasses the
+# day-based value above). Leave 0 in production.
+MAX_OPERATING_SECONDS=0
+
+CONF=/etc/default/ddr-age-drift
+# shellcheck source=/dev/null
+[ -r "$CONF" ] && . "$CONF"
+
+STATE="$STATE_DIR/state"
+LOCK="$STATE_DIR/lock"
+if [ "$MAX_OPERATING_SECONDS" -gt 0 ]; then
+	THRESHOLD=$MAX_OPERATING_SECONDS
+else
+	THRESHOLD=$(( MAX_OPERATING_DAYS * 24 * 3600 ))
+fi
+
+log() { logger -t ddr-age-drift -- "$*" 2>/dev/null || true; }
+
+warn_user() {
+	# Best-effort broadcast to every logged-in terminal (SSH or serial
+	# console). Silent if wall is unavailable or nobody is logged in.
+	command -v wall >/dev/null 2>&1 && printf '%s\n' \
+		"DDR training refresh is PENDING to compensate for memory aging drift. Please REBOOT so u-boot can re-train DDR" \
+		| wall -n 2>/dev/null || true
+}
+
+remove_training_file() {
+	# The active boot slot is mounted read-only at /boot by design, and
+	# simaai-mount-boot has already picked the right slot -- the training
+	# cache never needs slot discovery here. The DDR cache is one of the
+	# few files legitimately written there (u-boot's saveenv is another),
+	# so lift the protection only around the removal and always put it
+	# back.
+	[ -e "$DDR_TRAINING_FILE" ] || return 0
+	mount -o remount,rw /boot 2>/dev/null || return 1
+	if rm -f "$DDR_TRAINING_FILE" && sync; then rc=0; else rc=1; fi
+	mount -o remount,ro /boot 2>/dev/null \
+		|| log "WARNING: could not remount /boot read-only"
+	return $rc
+}
+
+mkdir -p "$STATE_DIR"
+
+# Serialize concurrent invocations.
+exec 9>"$LOCK"
+flock 9
+
+# Persisted state (seconds / flag):
+#   ACCUM       - operating time accumulated in the current refresh window
+#   LAST_UPTIME - /proc/uptime at the previous checkpoint
+#   PENDING     - 1 once the blob has been removed and we await the reboot
+ACCUM=0
+LAST_UPTIME=0
+PENDING=0
+# shellcheck source=/dev/null
+[ -r "$STATE" ] && . "$STATE"
+
+NOW=$(cut -d. -f1 /proc/uptime)
+
+DELTA=$(( NOW - LAST_UPTIME ))
+if [ "$DELTA" -lt 0 ]; then
+	# /proc/uptime went backwards => rebooted since the last checkpoint;
+	# count this session from 0.
+	DELTA=$NOW
+	# If a refresh was armed and u-boot has regenerated the blob, this boot
+	# runs on fresh training data: start a new window from here so the next
+	# refresh lands a full interval away from this retrain.
+	if [ "$PENDING" -eq 1 ] && [ -e "$DDR_TRAINING_FILE" ]; then
+		ACCUM=0
+		PENDING=0
+	fi
+fi
+
+ACCUM=$(( ACCUM + DELTA ))
+LAST_UPTIME=$NOW
+
+if [ "$PENDING" -eq 1 ]; then
+	# Armed but not yet rebooted: keep reminding the user each tick.
+	warn_user
+elif [ "$ACCUM" -ge "$THRESHOLD" ]; then
+	if remove_training_file; then
+		log "operating time reached threshold (${THRESHOLD}s); ${DDR_TRAINING_FILE} cleared - reboot to re-train DDR"
+		PENDING=1
+		warn_user
+	else
+		# e.g. /boot not mounted or not remountable; retry next tick.
+		log "ERROR: failed to remove ${DDR_TRAINING_FILE}; will retry next tick"
+	fi
+fi
+
+# Persist atomically so a power loss mid-write cannot corrupt the state.
+TMP="$STATE.tmp"
+printf 'ACCUM=%s\nLAST_UPTIME=%s\nPENDING=%s\n' "$ACCUM" "$LAST_UPTIME" "$PENDING" > "$TMP"
+mv -f "$TMP" "$STATE"
+
+exit 0

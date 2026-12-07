@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh u-boot DDR training data to compensate for aging drift (modalix)
+Documentation=file:/usr/sbin/ddr-age-drift
+# The counter lives under /var/lib and the training blob on the FAT /boot
+# partition; make sure both are mounted before we run.
+RequiresMountsFor=/boot /var/lib
+ConditionPathExists=/usr/sbin/ddr-age-drift
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/ddr-age-drift

@@ -1,0 +1,13 @@
+[Unit]
+Description=Periodic DDR aging-drift checkpoint and reboot reminder (modalix)
+
+[Timer]
+# Monotonic triggers (OnBootSec/OnUnitActiveSec) - no RTC or network needed.
+# One timer drives everything: it accounts operating time and, while a refresh
+# is pending, re-broadcasts the reboot reminder every interval.
+OnBootSec=1min
+OnUnitActiveSec=5min
+Unit=ddr-age-drift.service
+
+[Install]
+WantedBy=timers.target

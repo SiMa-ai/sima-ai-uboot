@@ -1,0 +1,49 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: U-Boot
+Source: https://source.denx.de/u-boot/u-boot
+
+Files: *
+Copyright: 2000-2026 Wolfgang Denk and the U-Boot contributors
+License: GPL-2+
+Comment: Some files are under other licenses, as marked by their
+ SPDX-License-Identifier lines. See the Licenses/ directory in the source.
+
+Files: board/sima/* debian/* services/*
+Copyright: 2021-2026 SiMa.ai
+License: GPL-2+
+
+Files:
+ drivers/clk/clk-simaai-siodiv.c
+ drivers/net/dwc_eth_xgmac_modalix.c
+ drivers/pinctrl/pinctrl-simaai-*.c
+ drivers/reset/reset-simaai-sio.c
+ include/dt-bindings/pinctrl/pinctrl-simaai-sio.h
+Copyright: 2021-2026 SiMa.ai
+License: GPL-2
+
+License: GPL-2+
+ This program is free software; you can redistribute it and/or modify it
+ under the terms of the GNU General Public License as published by the Free
+ Software Foundation; either version 2 of the License, or (at your option)
+ any later version.
+ .
+ This program is distributed in the hope that it will be useful, but WITHOUT
+ ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ more details.
+ .
+ On Debian systems, the full text of the GNU General Public License
+ version 2 is in /usr/share/common-licenses/GPL-2.
+
+License: GPL-2
+ This program is free software; you can redistribute it and/or modify it
+ under the terms of the GNU General Public License version 2 as published
+ by the Free Software Foundation.
+ .
+ This program is distributed in the hope that it will be useful, but WITHOUT
+ ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ more details.
+ .
+ On Debian systems, the full text of the GNU General Public License
+ version 2 is in /usr/share/common-licenses/GPL-2.

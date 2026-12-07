@@ -1,0 +1,87 @@
+#!/usr/bin/make -f
+
+DEFCONFIG := simaai_modalix_debug_defconfig
+
+# Kernel-FIT signing key, supplied from the environment
+# by the packaging (swsoc-elxr u-boot.yaml / meta-simaai fit-signing.inc).
+# Name and algorithm must match the kernel's or U-Boot rejects the FIT.
+FIT_SIGN_KEYDIR  ?= $(CURDIR)/debian/keys
+FIT_SIGN_KEYNAME ?= dev
+FIT_SIGN_ALGO    ?= sha256,rsa2048
+
+%:
+	dh $@
+
+override_dh_auto_clean:
+	rm -rf build
+
+override_dh_auto_configure:
+
+# One build serves every flavour: U-Boot is BL33 under BL31 everywhere, and
+# whether it enforces the kernel-FIT signature is decided at boot from tRoot's
+# secure flag (board_late_init relaxes the key to hash-only on a non-secure
+# boot). So the key below always goes in.
+override_dh_auto_build:
+	mkdir -p build
+	$(MAKE) O=$(CURDIR)/build $(DEFCONFIG)
+	$(MAKE) O=$(CURDIR)/build all u-boot-initial-env V=1
+	# Inject the kernel-FIT pubkey into every CONFIG_OF_LIST control DTB as
+	# `required = conf`; without it U-Boot accepts any FIT that merely hashes.
+	# Mirrors meta-simaai's u-boot_%.bbappend do_compile:append.
+	of_list=$$(sed -n 's/^CONFIG_OF_LIST="\(.*\)"$$/\1/p' $(CURDIR)/build/.config); \
+	    if [ -z "$$of_list" ]; then \
+	        echo "CONFIG_OF_LIST is empty in build/.config; refusing to ship a U-Boot with no FIT key" >&2; \
+	        exit 1; \
+	    fi; \
+	    sh board/sima/modalix/fit/sima-uboot-fitkey.sh \
+	        --build-dir $(CURDIR)/build \
+	        --keydir $(FIT_SIGN_KEYDIR) \
+	        --keyname $(FIT_SIGN_KEYNAME) \
+	        --algo $(FIT_SIGN_ALGO) \
+	        --of-list "$$of_list" \
+	        --fdt-add-pubkey $(CURDIR)/build/tools/fdt_add_pubkey
+	# Required: the script only edits .dtb files; repack so the keyed DTBs
+	# reach fit-dtb.blob -> u-boot.bin, which ATF consumes as BL33.
+	$(MAKE) -C $(CURDIR) O=$(CURDIR)/build fit-dtb.blob u-boot.bin
+	build/tools/mkimage -C none -A arm -T script \
+	    -d board/sima/modalix/bootscripts/mmcboot.cmd \
+	    build/boot.scr.uimg
+	build/tools/mkimage -C none -A arm -T script \
+	    -d board/sima/modalix/bootscripts/netboot.cmd \
+	    build/netboot.scr.uimg
+	build/tools/mkimage -C none -A arm -T script \
+	    -d board/sima/modalix/bootscripts/usbboot.cmd \
+	    build/usbboot.scr.uimg
+	build/tools/mkenvimage -s 0x80000 \
+	    -o build/uboot.env build/u-boot-initial-env
+	build/tools/mkenvimage -r -s 0x80000 \
+	    -o build/uboot-redund.env build/u-boot-initial-env
+
+override_dh_auto_install:
+	install -d debian/u-boot-modalix/boot
+	install -m 0755 build/u-boot.bin       debian/u-boot-modalix/boot/
+	install -m 0755 build/boot.scr.uimg    debian/u-boot-modalix/boot/
+	install -m 0755 build/netboot.scr.uimg debian/u-boot-modalix/boot/
+	install -m 0755 build/uboot.env        debian/u-boot-modalix/boot/
+	install -m 0755 build/uboot-redund.env debian/u-boot-modalix/boot/
+	# troot_upgrade as a UEFI app for the recovery image (bootefi), for U-Boot
+	# builds in the field; not on the boot partition.
+	install -D -m 0644 build/board/sima/modalix/troot_upgrade.efi \
+	    debian/u-boot-modalix/usr/lib/u-boot/modalix/troot_upgrade.efi
+	# DDR aging-drift refresh service.
+	install -D -m 0755 services/ddr-age-drift/ddr-age-drift \
+	    debian/u-boot-modalix/usr/sbin/ddr-age-drift
+	install -D -m 0644 services/ddr-age-drift/ddr-age-drift.service \
+	    debian/u-boot-modalix/lib/systemd/system/ddr-age-drift.service
+	install -D -m 0644 services/ddr-age-drift/ddr-age-drift.timer \
+	    debian/u-boot-modalix/lib/systemd/system/ddr-age-drift.timer
+
+# Enable + start only the timer (the service is a oneshot driven by it).
+# dh_installsystemd generates the hooks that create the timers.target.wants
+# symlink at install time; no symlink is shipped.
+override_dh_installsystemd:
+	dh_installsystemd -p u-boot-modalix ddr-age-drift.timer
+
+override_dh_strip:
+
+override_dh_shlibdeps:

@@ -1,0 +1,17 @@
+u-boot-modalix (2.2.0) unstable; urgency=medium
+
+  * Initial Debian packaging for SiMa.ai modalix builds.
+  * Convert build from simaai.makefile to simaai.makedeb.
+  * Collapse two parameterized yaml invocations into one source
+    package producing two binaries:
+      - u-boot-modalix         (production at /boot/)
+      - u-boot-modalix-secure  (production at /boot/secure/)
+    The path divergence lets both binaries coexist in a build
+    sysroot (required by the collapsed troot package, which
+    builds two variants in one source against the matching
+    u-boot variant's files).
+  * The secure_uboot.sh helper is moved from elxr-config to
+    debian/secure_uboot.sh so it ships with the source and can
+    be invoked by debian/rules.
+
+ -- SiMa.ai Build Team <build@sima.ai>  Thu, 28 May 2026 00:00:00 +0000

@@ -1,0 +1,45 @@
+Source: u-boot-modalix
+Section: embedded
+Priority: optional
+Maintainer: SiMa.ai Technologies, Inc. <build@sima.ai>
+Build-Depends:
+# Host deps
+ debhelper-compat (= 13),
+ bison,
+ flex,
+ libssl-dev,
+ libgnutls28-dev,
+ openssl,
+Standards-Version: 4.6.2
+Homepage: https://sima.ai
+Rules-Requires-Root: no
+
+Package: u-boot-modalix
+Architecture: arm64
+Multi-Arch: foreign
+Depends:
+ ${misc:Depends},
+Conflicts: u-boot-modalix-secure
+Replaces: u-boot-modalix-secure
+Description: SiMa.ai u-boot bootloader for modalix
+ U-Boot bootloader binary, boot scripts, and environment images
+ for the SiMa.ai modalix platform. Production install path:
+ /boot/u-boot.bin and friends.
+ .
+ One build serves every flavour. It runs as BL33 under TF-A and always
+ carries the kernel-FIT public key: on a secure boot (tRoot's OCM
+ secure-boot flag set) it enforces the FIT signature, on a non-secure
+ boot it checks only the image hashes. Replaces the former
+ u-boot-modalix-secure variant.
+ .
+ Also ships /usr/lib/u-boot/modalix/troot_upgrade.efi, the troot_upgrade
+ command as a UEFI application. The recovery image runs it with bootefi so
+ that U-Boot builds already in the field can reflash tRoot.
+ .
+ Also ships the ddr-age-drift service: a systemd timer that accumulates
+ board operating (power-on) time and, once the configured interval has
+ elapsed, clears the cached DDR Quickboot training data
+ (/boot/DDR_TRAI.BIN) so that u-boot performs a full DDR training pass on
+ the next boot. This compensates for DDR aging drift. The board is never
+ rebooted automatically; logged-in users are warned that a reboot is
+ required.
