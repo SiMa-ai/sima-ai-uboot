@@ -90,20 +90,24 @@
  * SD boot /dev/mmcblk1boot1 never appears, and since dm-init waits without a
  * timeout the board hung there forever.
  *
- * simaai.bootdev= is deliberately NOT here any more. These variants answer
- * where the ROOTFS is; bootdev answers where the KERNEL came from, and
- * mmcboot.cmd lets target_rootfs pick a variant that disagrees with devtype,
- * so a bootdev built into fix_rootfs_mmc could name a device this boot never
- * read a kernel from. It is emitted once in mmcboot.cmd instead, from
- * devtype/devnum/distro_bootpart, which also gives USB and NVMe boots the
- * value they never had here.
+ * simaai.bootdev= is set here AND in mmcboot.cmd, on purpose. mmcboot.cmd
+ * derives it from devtype/devnum/distro_bootpart: the only source that is
+ * right when target_rootfs disagrees with devtype, and the only one covering
+ * USB and NVMe. Keeping it here too is what survives an update, which replaces
+ * boot.scr.uimg but RETAINS uboot.env from the running slot: without it a
+ * release branch whose boot script does not set the token inherits an
+ * environment that does not either, boots with no token at all, and its
+ * installer can no longer find the boot slots. The value is
+ * computed at boot, never stored, so a retained environment stays correct in
+ * whatever slot it lands in. The token therefore appears twice on an mmc boot;
+ * mmcboot.cmd appends last and simaai-mount-boot keeps the last match.
  */
 #define BOOTENV_BOOTARGS \
 	"bootargs_common=console=ttyS0,115200n8 uio_pdrv_genirq.of_id=generic-uio\0"\
 	"lvm_partid=3\0"\
 	"dm_name=rootfs\0"\
 	"dm_flags=rw\0"\
-	"fix_rootfs_mmc=setenv bootargs ${bootargs_common} netcfg=${netcfg} ${nfs_linux_intf_cmd} dm-mod.waitfor=/dev/mmcblk${devnum}p${lvm_partid} dm-mod.create='\"'${dm_name},,,${dm_flags},0 ${dmlen} linear /dev/mmcblk${devnum}p${lvm_partid} ${dmoff}'\"' root=/dev/dm-0 rootfstype=ext4 rw rootwait=60 watchdog.open_timeout=90 ${rootinitarg}\0" \
+	"fix_rootfs_mmc=setenv bootargs ${bootargs_common} netcfg=${netcfg} ${nfs_linux_intf_cmd} simaai.bootdev=/dev/mmcblk${devnum}p${distro_bootpart} dm-mod.waitfor=/dev/mmcblk${devnum}p${lvm_partid} dm-mod.create='\"'${dm_name},,,${dm_flags},0 ${dmlen} linear /dev/mmcblk${devnum}p${lvm_partid} ${dmoff}'\"' root=/dev/dm-0 rootfstype=ext4 rw rootwait=60 watchdog.open_timeout=90 ${rootinitarg}\0" \
 	"fix_rootfs_cpio=setenv bootargs ${bootargs_common} netcfg=${netcfg} ${nfs_linux_intf_cmd} root=/dev/ram0 rw rootfstype=ramfs\0" \
 	"fix_rootfs_nfs=setenv bootargs ${bootargs_common} netcfg=${netcfg} ${nfs_linux_intf_cmd} root=/dev/nfs rw nfsroot=${serverip}:${npath},v3 ip=${ipaddr}:::::eth0:none nfsrootdebug\0" \
 	"fix_rootfs_usb=setenv bootargs ${bootargs_common} netcfg=${netcfg} ${nfs_linux_intf_cmd} dm-mod.waitfor=/dev/sda${lvm_partid} dm-mod.create='\"'${dm_name},,,${dm_flags},0 ${dmlen} linear /dev/sda${lvm_partid} ${dmoff}'\"' root=/dev/dm-0 rootfstype=ext4 rw rootwait=60 watchdog.open_timeout=90 ${rootinitarg}\0" \
