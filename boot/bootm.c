@@ -28,6 +28,9 @@
 #if defined(CONFIG_CMD_USB)
 #include <usb.h>
 #endif
+#if defined(CONFIG_TARGET_MODALIX)
+#include <asm/arch/shmem.h>
+#endif
 #else
 #include "mkimage.h"
 #endif
@@ -243,6 +246,11 @@ static int bootm_start(void)
 {
 	memset((void *)&images, 0, sizeof(images));
 	images.verify = env_get_yesno("verify");
+#if defined(CONFIG_TARGET_MODALIX)
+	/* tRoot secure boot: the env is CRC-only, so it cannot turn checks off */
+	if (get_secure_boot_status())
+		images.verify = 1;
+#endif
 
 	bootstage_mark_name(BOOTSTAGE_ID_BOOTM_START, "bootm_start");
 	images.state = BOOTM_STATE_START;
