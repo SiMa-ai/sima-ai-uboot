@@ -26,6 +26,9 @@
 #include <bootcount.h>
 #include <crypt.h>
 #include <dm/ofnode.h>
+#if defined(CONFIG_TARGET_MODALIX)
+#include <asm/arch/shmem.h>
+#endif
 
 DECLARE_GLOBAL_DATA_PTR;
 
@@ -464,6 +467,12 @@ const char *bootdelay_process(void)
 	 */
 	if (IS_ENABLED(CONFIG_OF_CONTROL))
 		bootdelay = ofnode_conf_read_int("bootdelay", bootdelay);
+
+#if defined(CONFIG_TARGET_MODALIX)
+	/* tRoot secure boot: no key check, whatever env or preboot set */
+	if (get_secure_boot_status())
+		bootdelay = -2;
+#endif
 
 	debug("### main_loop entered: bootdelay=%d\n\n", bootdelay);
 
