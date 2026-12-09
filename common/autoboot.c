@@ -469,9 +469,11 @@ const char *bootdelay_process(void)
 		bootdelay = ofnode_conf_read_int("bootdelay", bootdelay);
 
 #if defined(CONFIG_TARGET_MODALIX)
-	/* tRoot secure boot: no key check, whatever env or preboot set */
-	if (get_secure_boot_status())
+	/* tRoot secure boot: no key check or Ctrl-C, whatever env/preboot set */
+	if (get_secure_boot_status()) {
 		bootdelay = -2;
+		disable_ctrlc(1);
+	}
 #endif
 
 	debug("### main_loop entered: bootdelay=%d\n\n", bootdelay);
