@@ -89,6 +89,18 @@
  * (mmcblk1), and only eMMC exposes mmcblk*boot1 hardware boot areas. On an
  * SD boot /dev/mmcblk1boot1 never appears, and since dm-init waits without a
  * timeout the board hung there forever.
+ *
+ * simaai.bootdev= is set here AND in mmcboot.cmd, on purpose. mmcboot.cmd
+ * derives it from devtype/devnum/distro_bootpart: the only source that is
+ * right when target_rootfs disagrees with devtype, and the only one covering
+ * USB and NVMe. Keeping it here too is what survives an update, which replaces
+ * boot.scr.uimg but RETAINS uboot.env from the running slot: without it a
+ * release branch whose boot script does not set the token inherits an
+ * environment that does not either, boots with no token at all, and its
+ * installer can no longer find the boot slots. The value is
+ * computed at boot, never stored, so a retained environment stays correct in
+ * whatever slot it lands in. The token therefore appears twice on an mmc boot;
+ * mmcboot.cmd appends last and simaai-mount-boot keeps the last match.
  */
 #define BOOTENV_BOOTARGS \
 	"bootargs_common=console=ttyS0,115200n8 uio_pdrv_genirq.of_id=generic-uio\0"\
@@ -177,10 +189,11 @@
  * this U-Boot boots on a board with an older tRoot that cannot name a slot.
  *
  * The guard keeps it to the device tRoot actually booted: this scan is shared
- * with USB, the SD card and NVMe, which are scanned first and have no reason
- * to share the eMMC's partition numbering. Comparing devtype and devnum as one
- * string is enough to pin it, and an unset bootslot_id matches nothing, so the
- * override needs both halves published to take effect.
+ * with USB, the peer MMC and NVMe, which have no reason to share the boot
+ * device's partition numbering. Comparing devtype and devnum as one string is
+ * enough to pin it, and an unset bootslot_id matches nothing, so the override
+ * needs both halves published to take effect. board_late_init() builds the id
+ * from uboot_src, so it names the medium U-Boot was loaded from.
  *
  * setenv with an argument that expands to nothing deletes the variable rather
  * than emptying it, which is what makes "env exists" the right test on the

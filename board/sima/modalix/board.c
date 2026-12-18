@@ -541,17 +541,47 @@ static void modalix_strip_console_bootarg(void)
 }
 
 /*
- * The distro boot scan's name for the eMMC: "${devtype}${devnum}" as the scan
- * sees it. tRoot only reads the A/B boot file systems from the eMMC, so the
- * override below has to be pinned to that one device -- the scan is shared
- * with USB, the SD card (mmc 1) and NVMe, which are walked first and have no
- * reason to inherit the eMMC's partition numbering.
+ * The MMC device U-Boot itself came from, which tRoot publishes in uboot_src
+ * at every load site including the fallbacks. Everything belonging to the
+ * booted image - its environment, its dm-table - follows this. Board state
+ * does not; see ddr_tuning_devpart(), which stays on the eMMC deliberately.
  */
-#define SIMA_EMMC_BOOTSLOT_ID	"mmc0"
+static int sima_boot_mmc_dev(void)
+{
+	return (shmem_get_uboot_src() == SIMA_UBOOT_SRC_SDCARD) ? 1 : 0;
+}
 
 /*
- * Publish the eMMC A/B boot partition tRoot loaded this u-boot.bin from, for
- * the distro boot scan to use in place of scanning for a bootable flag.
+ * The U-Boot environment is a file (uboot.env) on the A/B boot partition the
+ * board booted from, so env reads and saveenv both target the active slot -
+ * the one runtime write the otherwise read-only boot partition allows, and a
+ * development convenience rather than a production path. Falls back to slot
+ * A's partition when tRoot named no slot (older tRoot, or a boot that did
+ * not come from an A/B boot partition), matching the distro scan fallback.
+ *
+ * The device is the medium that image booted from, not always the eMMC.
+ */
+char *env_fat_get_dev_part(void)
+{
+	static char buf[8];
+	int part = (shmem_emmc_boot_slot() == 1) ? 2 : 1;
+
+	snprintf(buf, sizeof(buf), "%d:%d", sima_boot_mmc_dev(), part);
+
+	return buf;
+}
+
+/*
+ * Publish the A/B boot partition tRoot loaded this u-boot.bin from, for the
+ * distro boot scan to use in place of scanning for a bootable flag.
+ *
+ * bootslot_id is the scan's own name for that device, "${devtype}${devnum}"
+ * as the scan sees it, and it names the medium U-Boot came from: the scan is
+ * shared with USB, the peer MMC and NVMe, which are walked first and have no
+ * reason to inherit the boot device's partition numbering. Spelling it as the
+ * eMMC left an SD boot matching nothing, so the override was dropped silently
+ * and the scan fell back to partition 1 -- slot A -- whichever slot tRoot had
+ * actually used.
  *
  * bootslot_part is the partition number, not the slot number, because that is
  * what the scan consumes: it feeds devplist, which distro_bootpart is drawn
@@ -565,22 +595,10 @@ static void modalix_strip_console_bootarg(void)
  * older tRoot -- or booting from something that is not an A/B boot slot at all
  * -- behaves as it did. Only an explicit slot changes anything.
  */
-/*
- * The U-Boot environment is a file (uboot.env) on the A/B boot partition the
- * board booted from, so env reads and saveenv both target the active slot -
- * the one runtime write the otherwise read-only boot partition allows, and a
- * development convenience rather than a production path. Falls back to slot
- * A's partition when tRoot named no slot (older tRoot, or a boot that did
- * not come from an A/B boot partition), matching the distro scan fallback.
- */
-char *env_fat_get_dev_part(void)
-{
-	return (shmem_emmc_boot_slot() == 1) ? "0:2" : "0:1";
-}
-
 static void sima_set_boot_slot_part(void)
 {
 	int slot = shmem_emmc_boot_slot();
+	char id[8];
 
 	if (slot < 0) {
 		env_set("bootslot_id", NULL);
@@ -588,11 +606,14 @@ static void sima_set_boot_slot_part(void)
 		return;
 	}
 
+	snprintf(id, sizeof(id), "mmc%d", sima_boot_mmc_dev());
+
 	/* Both halves, because the scan matches on the pair: clearing either one
 	 * disables the override rather than half-applying it. */
-	env_set("bootslot_id", SIMA_EMMC_BOOTSLOT_ID);
+	env_set("bootslot_id", id);
 	env_set_ulong("bootslot_part", (unsigned long)slot + 1);
-	printf("tRoot booted eMMC slot %c, boot partition %d\n",
+	printf("tRoot booted %s slot %c, boot partition %d\n",
+	       sima_boot_mmc_dev() ? "SD" : "eMMC",
 	       (slot == 1) ? 'B' : 'A', slot + 1);
 }
 
@@ -645,7 +666,7 @@ static int sima_dm_table_get(const char *table, const char *key, ulong *val)
 static void sima_fw_loader_map_rootfs(void)
 {
 	struct disk_partition lvm;
-	struct blk_desc *emmc, *bd;
+	struct blk_desc *boot, *bd;
 	struct udevice *dev;
 	char table[512], devnum[8];
 	const char *iface;
@@ -673,12 +694,13 @@ static void sima_fw_loader_map_rootfs(void)
 	if (!ofnode_valid(ofnode_by_compatible(ofnode_null(), "u-boot,fs-loader")))
 		return;
 
-	emmc = blk_get_dev("mmc", 0);
-	if (!emmc)
+	boot = blk_get_dev("mmc", sima_boot_mmc_dev());
+	if (!boot)
 		return;
 
-	/* The boot partition env_fat_get_dev_part() also uses */
-	if (fs_set_blk_dev_with_part(emmc, shmem_emmc_boot_slot() == 1 ? 2 : 1))
+	/* The boot partition env_fat_get_dev_part() also uses: same medium and
+	 * same slot, so the firmware comes out of the image that booted. */
+	if (fs_set_blk_dev_with_part(boot, shmem_emmc_boot_slot() == 1 ? 2 : 1))
 		return;
 
 	if (fs_read("/dm-table.env", map_to_sysmem(table), 0,
@@ -688,14 +710,14 @@ static void sima_fw_loader_map_rootfs(void)
 
 	if (sima_dm_table_get(table, "dmoff", &dmoff) ||
 	    sima_dm_table_get(table, "dmlen", &dmlen) ||
-	    part_get_info(emmc, env_get_ulong("lvm_partid", 10, 3), &lvm))
+	    part_get_info(boot, env_get_ulong("lvm_partid", 10, 3), &lvm))
 		return;
 
 	ret = blkmap_create(SIMA_ROOTFS_BLKMAP, &dev);
 	if (ret)
 		goto err;
 
-	ret = blkmap_map_linear(dev, 0, dmlen, emmc->bdev, lvm.start + dmoff);
+	ret = blkmap_map_linear(dev, 0, dmlen, boot->bdev, lvm.start + dmoff);
 	if (ret) {
 		blkmap_destroy(dev);
 		goto err;
